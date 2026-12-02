@@ -17,8 +17,14 @@ export class DesktopBrowserGuests {
   private readonly partitions = new Map<string, string>()
   private readonly leases = new Map<DesktopBrowserLeaseId, GuestLease>()
 
-  /** @param hostUrl - current authenticated DSH Host, which guests cannot request. */
-  constructor(private readonly hostUrl: () => string | undefined) {}
+  /**
+   * @param hostUrl - current authenticated DSH Host, which guests cannot request.
+   * @param blockedUrl - additional service restriction set by the desktop.
+   */
+  constructor(
+    private readonly hostUrl: () => string | undefined,
+    private readonly blockedUrl: (url: URL) => boolean = () => false,
+  ) {}
 
   /**
    * Reserve one guest in a workspace's process-lifetime partition.
@@ -30,12 +36,7 @@ export class DesktopBrowserGuests {
     if (typeof workspace !== 'string' || workspace.length === 0 || workspace.length > 4096) {
       throw new Error('desktop browser: a workspace storage identity is required')
     }
-    let partition = this.partitions.get(workspace)
-    if (partition === undefined) {
-      partition = `dsh-sidebar-browser-${randomUUID()}`
-      this.configureSession(session.fromPartition(partition))
-      this.partitions.set(workspace, partition)
-    }
+    const partition = this.workspacePartition(workspace)
     const lease = randomUUID() as DesktopBrowserLeaseId
     this.leases.set(lease, { owner, partition, attached: false })
     return { lease, partition }
@@ -138,6 +139,33 @@ export class DesktopBrowserGuests {
     owner.once('destroyed', releaseAll)
   }
 
+  /** Open the same process-local storage used by this workspace's embedded pages. */
+  workspaceSession(workspace: string): Session {
+    return session.fromPartition(this.workspacePartition(workspace))
+  }
+
+  /** Retire the partition before awaiting cleanup so it cannot be reused. */
+  async clearWorkspace(workspace: string): Promise<void> {
+    const partition = this.partitions.get(workspace)
+    if (partition === undefined) return
+    this.partitions.delete(workspace)
+    const browserSession = session.fromPartition(partition)
+    await Promise.all([...this.leases].filter(([, lease]) => lease.partition === partition)
+      .map(([id, lease]) => this.release(lease.owner, id)))
+    await browserSession.closeAllConnections()
+    await browserSession.clearData()
+  }
+
+  private workspacePartition(workspace: string): string {
+    let partition = this.partitions.get(workspace)
+    if (partition === undefined) {
+      partition = `dsh-sidebar-browser-${randomUUID()}`
+      this.configureSession(session.fromPartition(partition))
+      this.partitions.set(workspace, partition)
+    }
+    return partition
+  }
+
   private configureSession(browserSession: Session): void {
     browserSession.setPermissionRequestHandler((_contents, _permission, callback) => { callback(false) })
     browserSession.setPermissionCheckHandler(() => false)
@@ -148,7 +176,7 @@ export class DesktopBrowserGuests {
       const url = new URL(details.url)
       const network = ['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)
       callback({ cancel: network
-        ? url.username !== '' || url.password !== '' || this.isApplicationHost(url)
+        ? url.username !== '' || url.password !== '' || this.isApplicationHost(url) || this.blockedUrl(url)
         : !['about:', 'data:', 'blob:'].includes(url.protocol) })
     })
   }
@@ -157,7 +185,7 @@ export class DesktopBrowserGuests {
     if (!URL.canParse(value)) return false
     const url = new URL(value)
     return ['http:', 'https:'].includes(url.protocol) && url.username === '' && url.password === ''
-      && !this.isApplicationHost(url)
+      && !this.isApplicationHost(url) && !this.blockedUrl(url)
   }
 
   private isApplicationHost(url: URL): boolean {

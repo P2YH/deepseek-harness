@@ -67,6 +67,7 @@ import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
+import { DesktopOutlineLogin, isLocalOutlineService, localOutline, outlineWorkspace } from './outline-login.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
@@ -398,6 +399,12 @@ async function main(): Promise<void> {
   }
   const distributionMode = resolveDistributionMode(modeInput)
   const intranet = distributionMode === 'intranet'
+  const outlineLogin = intranet && (development ? process.env.DSH_DESKTOP_OUTLINE_LOGIN === '1'
+    : 'dshOutlineAccountLogin' in manifest && manifest.dshOutlineAccountLogin === true) ? new DesktopOutlineLogin() : undefined
+  const outlineLocked = (): boolean => outlineLogin?.workspaceUnlocked === false
+  const knowledgeAllowed = (): boolean => outlineLogin?.knowledgeAllowed !== false
+  const blockLocalOutline = (url: URL): boolean =>
+    !outlineLocked() && !knowledgeAllowed() && isLocalOutlineService(url)
   const primaryRuntime = development
     ? developmentPrimaryRuntime()
     : join(process.resourcesPath, 'runtime', 'primary-runtime')
@@ -421,7 +428,8 @@ async function main(): Promise<void> {
   })
   let hostEnvironment: NodeJS.ProcessEnv = process.env
   const prepareHostEnvironment = async (): Promise<void> => {
-    hostEnvironment = { ...await loginShell, DSH_DISTRIBUTION_MODE: distributionMode }
+    hostEnvironment = { ...await loginShell, DSH_DISTRIBUTION_MODE: distributionMode,
+      ...(outlineLogin === undefined ? {} : { DSH_DESKTOP_MANAGES_OUTLINE: '1' }) }
   }
   let quitting = false
   let closingForQuit = false
@@ -480,7 +488,7 @@ async function main(): Promise<void> {
   const isQuitting = (): boolean => quitting
   const currentMainWindow = (): BrowserWindow | undefined => mainWindow
   const ordinaryDialogs = new Set<AbortController>()
-  const currentDialogWindow = (): BrowserWindow | undefined => welcomeWindow ?? mainWindow
+  const currentDialogWindow = (): BrowserWindow | undefined => outlineLogin?.window ?? welcomeWindow ?? mainWindow
   const updateOverlays = new DesktopUpdateOverlays()
   const updateDialog = new DesktopUpdateDialog(fileURLToPath(new URL('./preload-update-dialog.cjs', import.meta.url)), () => locale, updateOverlays)
   const isMandatory = (): boolean => mandatoryPolicy?.state.blocking === true
@@ -514,7 +522,7 @@ async function main(): Promise<void> {
   const applicationUrl = `${SCHEME}://app/`
   let hostUrl: string | undefined
   let hostCookie: string | undefined
-  const browserGuests = new DesktopBrowserGuests(() => hostUrl)
+  const browserGuests = new DesktopBrowserGuests(() => hostUrl, blockLocalOutline)
   let injections: readonly unknown[] = []
   let welcomeBackend: DesktopWelcomeBackend | undefined
   let reportedLaunch = false
@@ -541,7 +549,7 @@ async function main(): Promise<void> {
   let navigation: { window: BrowserWindow; url: string; promise: Promise<void> } | undefined
   const navigateMain = (url: string): Promise<void> => {
     const window = mainWindow
-    if (quitting || window === undefined || window.isDestroyed()) return Promise.resolve()
+    if (quitting || outlineLocked() || window === undefined || window.isDestroyed()) return Promise.resolve()
     if (navigation?.window === window && navigation.url === url) return navigation.promise
     const next = { window, url, promise: Promise.resolve() }
     next.promise = window.loadURL(url).catch((error: unknown) => {
@@ -713,7 +721,7 @@ async function main(): Promise<void> {
       // Plugin provisioning and Host startup can take several seconds on a first
       // install. The renderer has its own boot wait state, so expose it immediately
       // instead of leaving the application apparently unresponsive.
-      if (mainWindow !== undefined && !mainWindow.isDestroyed() && !mainWindow.isVisible()) mainWindow.showInactive()
+      if (!outlineLocked() && mainWindow !== undefined && !mainWindow.isDestroyed() && !mainWindow.isVisible()) mainWindow.showInactive()
       await backend.start(async (signal) => {
         await Promise.all([manager.applyRelease(signal), prepareHostEnvironment()])
       })
@@ -816,7 +824,7 @@ async function main(): Promise<void> {
     // A confirmation on a hidden window would go unseen, so it waits for the next show; the mandatory
     // flow keeps its own taskbar and Dock attention instead.
     if (!isMandatory()) await windowShown()
-    if (quitting) return state
+    if (isQuitting()) return state
     return updates.install(version, revision)
   }
   const windowShown = (): Promise<void> => new Promise((resolve) => {
@@ -832,6 +840,20 @@ async function main(): Promise<void> {
     if (url.hostname === 'shell') return serveWebDocument(request, join(app.getAppPath(),
       url.pathname === '/design-platform.css' ? 'lib/welcome' : 'renderer'))
     if (url.hostname === 'app') {
+      if (outlineLocked()) return Promise.resolve(new Response(null, { status: 401 }))
+      const headers = { 'cache-control': 'no-store' }
+      if (url.pathname === '/api/knowledge-base/access') {
+        if (request.method !== 'GET') return Promise.resolve(new Response(null, { status: 405, headers }))
+        return Promise.resolve(Response.json({ allowed: knowledgeAllowed() }, { headers }))
+      }
+      if (url.pathname.startsWith('/api/knowledge-base/') && !knowledgeAllowed()) {
+        return Promise.resolve(new Response(null, { status: 403, headers }))
+      }
+      // The desktop owns this endpoint when it owns the Outline account session.
+      if (outlineLogin !== undefined && url.pathname === '/api/knowledge-base/config') {
+        if (request.method !== 'GET') return Promise.resolve(new Response(null, { status: 405, headers }))
+        return Promise.resolve(Response.json({ url: localOutline }, { headers }))
+      }
       if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
         || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
         return serveWebDocument(request, join(resources.dsh, 'node_modules', '@deepseek-ai', 'dsh-web-frontend', 'dist'))
@@ -846,13 +868,20 @@ async function main(): Promise<void> {
 
   installDesktopDirectoryPicker(() => mainWindow)
   installMicrophonePermissions(session.defaultSession, () => mainWindow?.webContents)
+  if (outlineLogin !== undefined) {
+    session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+      callback({ cancel: blockLocalOutline(new URL(details.url)) })
+    })
+  }
   const shortcuts = installDesktopShortcuts(() => mainWindow, app.getPath('userData'),
     process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux', () => { refreshApplicationMenu() }, window => updateOverlays.input(window))
   app.on('will-quit', () => { shortcuts.dispose() })
 
   ipcMain.handle(DESKTOP_IPC.boot, async (event) => {
     assertDesktopSender(event, ['app'])
+    if (outlineLocked()) throw new Error('Desktop login required')
     await startup
+    if (outlineLocked()) throw new Error('Desktop login required')
     if (backend.host === undefined || hostUrl === undefined) throw new Error('Desktop Host is unavailable')
     return { injections, streamBaseUrl: new URL(hostUrl).origin }
   })
@@ -868,6 +897,8 @@ async function main(): Promise<void> {
 
   ipcMain.handle(DESKTOP_IPC.browserAcquire, (event, workspace: unknown) => {
     assertProductSender(event)
+    if (outlineLocked()) throw new Error('Desktop login required')
+    if (workspace === outlineWorkspace && !knowledgeAllowed()) throw new Error('Knowledge base account required')
     return browserGuests.acquire(event.sender, workspace)
   })
   ipcMain.handle(DESKTOP_IPC.browserRelease, (event, lease: unknown) => {
@@ -1408,7 +1439,7 @@ async function main(): Promise<void> {
     return window
   }
   const enterWorkspace = async ({ activate = true }: { activate?: boolean } = {}): Promise<void> => {
-    if (quitting) return
+    if (quitting || outlineLocked()) return
     const window = mainWindow ?? createMainWindow()
     await navigateMain(applicationUrl)
     if (isQuitting() || recovery.active || window.isDestroyed()) return
@@ -1496,6 +1527,15 @@ async function main(): Promise<void> {
     })().finally(() => { openingWelcome = undefined })
     return openingWelcome
   }
+  const showOutlineLogin = (): void => {
+    if (outlineLogin === undefined || !outlineLocked() || isQuitting() || recovery.active) return
+    void outlineLogin.show(locale, () => browserGuests.workspaceSession(outlineWorkspace),
+      () => browserGuests.clearWorkspace(outlineWorkspace), async () => {
+        if (startup !== undefined) await startup
+        if (!enteredWorkspace && backend.state.phase === 'ready') await openInitialWindow()
+        if (!enteredWorkspace) throw new Error('desktop Outline login: workspace is unavailable')
+      }).catch((error: unknown) => { reportFatal(error, 'main') })
+  }
   const openInitialWindow = async (): Promise<void> => {
     if (quitting || recovery.active) return
     const state = await readWelcomeState()
@@ -1505,6 +1545,7 @@ async function main(): Promise<void> {
     writeDesktopLocaleCache(app.getPath('userData'), locale.id)
     windowsLanguage = locale.id
     refreshApplicationMenu()
+    if (outlineLocked()) { showOutlineLogin(); return }
     if (!intranet && !enteredWorkspace && needsWelcome({ loggedIn: state.loggedIn, hasApiKey: state.hasApiKey })) {
       // A later login must retain its own activation policy instead of replaying startup focus.
       raiseAfterUpdate = false
@@ -1516,6 +1557,7 @@ async function main(): Promise<void> {
   focusPrimaryWindow = () => {
     if (quitting) return
     if (isMandatory()) { mandatoryUI?.focus(); return }
+    if (outlineLocked()) { showOutlineLogin(); return }
     const window = welcomeWindow ?? mainWindow
     if (window === undefined || window.isDestroyed()) {
       try { createMainWindow() } catch (error) { reportFatal(error, 'main'); return }
@@ -1627,7 +1669,8 @@ async function main(): Promise<void> {
       if (quitting || shellInstallerOwnsQuit) return
       if (approved) { void closeAndQuit(); return }
       // A quit that started from closing the welcome window destroyed it; a cancelled quit needs it back.
-      if (!enteredWorkspace && !recovery.active) void showWelcome().catch((error: unknown) => { reportFatal(error, 'main') })
+      if (outlineLocked() && !recovery.active) showOutlineLogin()
+      else if (!enteredWorkspace && !recovery.active) void showWelcome().catch((error: unknown) => { reportFatal(error, 'main') })
     }).catch((error: unknown) => { console.error(error); if (!quitting && !shellInstallerOwnsQuit) finishQuit() })
   })
 
@@ -1676,11 +1719,12 @@ async function main(): Promise<void> {
     }).catch((error: unknown) => { console.error(error) })
   }
   automaticCheck()
+  showOutlineLogin()
   await reconcileBackend().catch(() => undefined)
   // Window lifecycle callbacks run while backend startup is pending.
   if (isQuitting()) return
   const window = currentMainWindow()
-  if (window !== undefined && development && process.env.DSH_DESKTOP_OPEN_DEVTOOLS !== '0') {
+  if (!outlineLocked() && window !== undefined && development && process.env.DSH_DESKTOP_OPEN_DEVTOOLS !== '0') {
     window.webContents.openDevTools({ mode: 'detach' })
   }
   publishUpdate(updateState)

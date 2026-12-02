@@ -20,6 +20,7 @@ export interface DesktopElectronBuilderConfig {
     readonly dshDistributionMode: DistributionMode
     readonly dshBundledPlugins?: true
     readonly dshIntranetModelCredentials?: true
+    readonly dshOutlineAccountLogin?: true
     readonly dshMandatoryUpdatePolicy?: unknown
   }
   readonly asarUnpack: readonly string[]

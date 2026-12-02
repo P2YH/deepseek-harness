@@ -57,6 +57,8 @@ export function createElectronBuilderConfig(
   const appId = resolveDesktopAppId(env)
   const distributionMode = resolveDesktopDistributionMode(env)
   const intranet = distributionMode === 'intranet'
+  const outlineAccountLogin = env.DSH_DESKTOP_OUTLINE_LOGIN === '1'
+  if (outlineAccountLogin && !intranet) throw new Error('desktop package: local Outline login requires an intranet build')
   const intranetKeysFile = resolveIntranetModelKeysFile(env)
   const bundledPlugins = resolveBundledPluginsDirectory(env)
   const targetPlatform = env.DSH_DESKTOP_TARGET_PLATFORM
@@ -123,6 +125,7 @@ export function createElectronBuilderConfig(
       dshDesktopUpdateChannel: update?.channel ?? 'nightly',
       ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
       ...(intranetKeysFile === undefined ? {} : { dshIntranetModelCredentials: true }),
+      ...(outlineAccountLogin ? { dshOutlineAccountLogin: true } : {}),
       ...(bundledPlugins === undefined ? {} : { dshBundledPlugins: true }),
       ...buildVersion === productVersion ? {} : { version: buildVersion },
       ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },

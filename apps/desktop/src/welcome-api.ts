@@ -6,6 +6,8 @@ import type { DesktopLocale } from './locale.ts'
 
 /** Private native welcome channels, installed only while its window exists. */
 export const WELCOME_IPC = {
+  submitOutline: 'dsh-welcome:outline-sign-in',
+  enterOutlineGuest: 'dsh-welcome:outline-guest',
   saveApiKey: 'dsh-welcome:save-api-key',
   analytics: 'dsh-welcome:analytics',
   analyticsEnabled: 'dsh-welcome:analytics-enabled',
@@ -57,6 +59,23 @@ export interface WelcomeOperations {
 export type WelcomeApi = DesktopLocale & WelcomeOperations & {
   /** @param listener - safe account snapshot recipient. @returns subscription disposer. */
   onAccountState(listener: (state: AccountView) => void): () => void
+}
+
+/** Outcomes safe to display in the local account form. */
+export type OutlineSignInResult = 'signed-in' | 'invalid-credentials' | 'unavailable'
+
+export type OutlineGuestResult = 'entered' | 'unavailable'
+
+export interface OutlineWelcomeOperations {
+  enterOutlineGuest(): Promise<OutlineGuestResult>
+  submitOutline(username: string, password: string): Promise<OutlineSignInResult>
+}
+
+export type OutlineWelcomeApi = DesktopLocale & OutlineWelcomeOperations
+export type WelcomeRendererApi = WelcomeApi | OutlineWelcomeApi
+
+export function outlineWelcomeTitle(locale: DesktopLocale): string {
+  return locale.id === 'zh-CN' ? '登录小铀助手' : 'Sign in to Xiaoyou Assistant'
 }
 
 /** Authentication facts supplied at cold start or after a completed sign-out. */

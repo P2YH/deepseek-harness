@@ -341,3 +341,20 @@ body {
 .actions .welcome-loading { color: inherit; }
 
 .auth-waiting .copy-link:disabled { cursor: default; }
+
+.outline-sign-in {
+  gap: 24px;
+}
+
+.outline-guest-note {
+  margin: -6px 0 0;
+  text-align: center;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.outline-credentials {
+  display: grid;
+  gap: 12px;
+}
