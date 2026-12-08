@@ -44,6 +44,20 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.brandLogo {
+  display: block;
+  flex: none;
+  object-fit: contain;
+}
+
+.brandTitle {
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 /* Title text + badge as one wrap unit so the title never breaks mid-text with
    the badge stranded beside a fragment. When the badge no longer fits beside
    the title it wraps to its own centered line below; while both fit, the group

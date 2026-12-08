@@ -15,6 +15,7 @@ export function EmbeddedConversationContent(props: FactoryComponentPropsOf<'conv
       variant: 'embedded',
       phase: props.phase,
       hero: props.hero,
+      heroBrand: props.heroBrand,
       readOnly: props.readOnly,
       onSelectWorkspace: props.onSelectWorkspace,
     })}

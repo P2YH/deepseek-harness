@@ -383,6 +383,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
       props: {
         phase: ConversationContentInputProps['phase']
         hero: boolean
+        heroBrand?: ConversationContentInputProps['heroBrand']
         readOnly: boolean
         onSelectWorkspace: (workspaceId: WorkspaceId) => Promise<void>
         onOpenSession?: ((sessionId: SessionId) => void) | undefined
@@ -708,6 +709,8 @@ export interface ConversationContentInputProps {
   variant: 'main' | 'embedded'
   phase: 'settling' | 'hero' | 'active'
   hero: boolean
+  /** Host-provided title and decorative image for the blank-session heading. */
+  heroBrand?: { readonly name: string; readonly logoSrc: string } | undefined
   /**
    * Omit the composer and its interaction takeovers for a transcript-only occurrence.
    * Does not restrict other occurrences of this Session.

@@ -933,6 +933,20 @@ describe('ConversationRoot resident composer', () => {
     expect(b.store.store.getSnapshot().draft).toEqual({ text: 'ordinary draft', references: [] })
   })
 
+  it('shows the embedded host brand above the blank Session composer', () => {
+    const name = 'Office Assistant'
+    const logoSrc = '/office-logo.png'
+    const b = mount(sessionSnapshotOf({ blank: true }), undefined, undefined, {
+      content: { variant: 'embedded', heroBrand: { name, logoSrc } },
+    })
+
+    expect(b.view.getByRole('heading', { name })).toBeTruthy()
+    expect(b.view.container.querySelector('img[alt=""]')?.getAttribute('src')).toBe(logoSrc)
+    expect(b.view.queryByText('预览版')).toBeNull()
+    expect(b.slotCalls).not.toContain('conversation.hero.brand.mark')
+    expect(b.view.getByRole('textbox')).toBeTruthy()
+  })
+
   it('transcript-only occurrence keeps the view and omits the composer including takeovers', () => {
     const b = mount(sessionSnapshotOf(), undefined, undefined, {
       overlayTakeover: true, content: { variant: 'embedded', readOnly: true },
