@@ -1,4 +1,4 @@
-/** Shipped intranet models use the public adapter with each deployment's wire dialect. */
+/** The shipped intranet model uses the public adapter with its Qwen wire dialect. */
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import Loader, { interpolate } from '@deepseek-ai/cordis-plugin-loader'
@@ -14,7 +14,7 @@ import { closeMockServers, mockServer, textEvents } from '../../../llm/llm-pi-ai
 afterEach(async () => { vi.unstubAllEnvs(); await closeMockServers() })
 
 async function composition(mode: 'standard' | 'intranet'): Promise<Context> {
-  const patches = loadOverlayPatches('hezhi-defaults', fileURLToPath(new URL('../cordis.patch.yml', import.meta.url)))
+  const patches = loadOverlayPatches('intranet-defaults', fileURLToPath(new URL('../cordis.patch.yml', import.meta.url)))
   const configured = applyEntryPatches([
     { id: 'llm', name: 'cordis:llm' },
     { id: 'agent-default-model', name: 'cordis:default-model' },
@@ -34,7 +34,6 @@ async function composition(mode: 'standard' | 'intranet'): Promise<Context> {
 }
 
 it('offers the intranet model catalog only in intranet mode and keeps it editable', async () => {
-  vi.stubEnv('HEZHI_DSV4_API_KEY','local-test-only')
   vi.stubEnv('DIZHI_API_KEY','local-test-only')
   const standard = await composition('standard')
   expect(standard.llm.listProviders()).toEqual([])
@@ -43,37 +42,14 @@ it('offers the intranet model catalog only in intranet mode and keeps it editabl
   expect(intranet.agentDefaultModel.currentSelection()).toEqual({ provider: 'dizhi', model: 'gen-studio-Qwen3.6-27B-ygNP' })
   const entry = intranet.loader.resolve('llm-pi-ai')
   const raw = interpolate(entry.ctx, entry.options.config) as PiAi.Options
-  expect(raw.providers?.hezhi).toBeUndefined()
-  expect(intranet.llm.listProviders()).toContainEqual(expect.objectContaining({ id: 'hezhi-dsv4', name: '核智 DeepSeek' }))
-  expect(await intranet.llm.listModels('hezhi-dsv4')).toContainEqual(expect.objectContaining({ id: 'dsv4', name: 'deepseek-v4-flash' }))
-  expect(raw.providers?.['hezhi-dsv4']?.baseURL).toBe('http://10.139.133.3:8001/hz_model_dpsk/v1')
-  expect(raw.providers?.['hezhi-dsv4']?.apiKeyEnv).toBe('HEZHI_DSV4_API_KEY')
-  expect(intranet.llm.listProviders()).toContainEqual(expect.objectContaining({ id: 'dizhi', name: '地质科技' }))
-  expect(await intranet.llm.listModels('dizhi')).toContainEqual(expect.objectContaining({ id: 'gen-studio-Qwen3.6-27B-ygNP' }))
+  expect(Object.keys(raw.providers ?? {})).toEqual(['dizhi'])
+  expect(intranet.llm.listProviders()).toEqual([{ id: 'dizhi', name: '地研院' }])
+  expect(await intranet.llm.listModels('dizhi')).toEqual([expect.objectContaining({ id: 'gen-studio-Qwen3.6-27B-ygNP', name: 'qwen4' })])
   expect(raw.providers?.dizhi?.baseURL).toBe('http://10.76.22.59/openai/v1')
   expect(raw.providers?.dizhi?.apiKeyEnv).toBe('DIZHI_API_KEY')
   await intranet.loader.resolve('agent-default-model').update({ config: { provider: 'custom', model: 'existing' } })
   await intranet.loader.await()
   expect(intranet.agentDefaultModel.currentSelection()).toEqual({ provider: 'custom', model: 'existing' })
-})
-
-it('routes the built-in dsv4 model through the Hezhi endpoint', async () => {
-  vi.stubEnv('HEZHI_DSV4_API_KEY', 'local-test-only')
-  const server = await mockServer([{ events: textEvents }])
-  const ctx = await composition('intranet')
-  const entry = ctx.loader.resolve('llm-pi-ai')
-  const raw = interpolate(entry.ctx, entry.options.config) as PiAi.Options
-  await entry.update({ config: { providers: { ...raw.providers,
-    'hezhi-dsv4': { ...raw.providers?.['hezhi-dsv4'], baseURL: server.url + '/hz_model_dpsk/v1' },
-  } } })
-  await ctx.loader.await()
-  const result = await assemble(ctx, { provider: 'hezhi-dsv4', model: 'dsv4', messages: [
-    createUserMessage({ content: [{ type: 'text', text: 'ping' }], source: { kind: 'user' } }),
-  ] })
-  expect(result.message.content).toEqual([{ type: 'text', text: 'hello' }])
-  expect(server.requests[0]).toMatchObject({ model: 'dsv4', stream: true, max_tokens: 32768 })
-  expect(server.paths).toEqual(['/hz_model_dpsk/v1/chat/completions'])
-  expect(server.headers[0]?.authorization).toBe('Bearer local-test-only')
 })
 
 it('sends the Dizhi model and max_tokens to the prefixed Chat Completions endpoint', async () => {
@@ -112,9 +88,9 @@ it('uses official adapter defaults for Dizhi without a deployment output cap', a
   const result = await assemble(ctx, { provider: 'dizhi', model: 'gen-studio-Qwen3.6-27B-ygNP',
     messages: [createUserMessage({ content: [{ type: 'text', text: 'ping' }], source: { kind: 'user' } })] })
   expect(result.finish).toEqual({ kind: 'stop' })
-  expect(server.requests[0]).toMatchObject({ max_tokens: 32768 })
+  expect(server.requests[0]).toMatchObject({ max_tokens: 128_000 })
   const info = await ctx.llm.resolveModelInfo('dizhi', 'gen-studio-Qwen3.6-27B-ygNP')
-  expect(info.context?.contextWindow).toBe(262144)
+  expect(info.context?.contextWindow).toBe(1_000_000)
   expect(info.defaultMaxTokens).toBeUndefined()
   expect(info.reasoning?.defaultEffort).toBe('off')
   expect(info.reasoning?.efforts.map(effort => effort.id)).toEqual(['off', 'high'])
@@ -166,7 +142,7 @@ it('retains a truncated Dizhi answer when continuing under official defaults', a
   const next = await assemble(ctx, { provider: 'dizhi', model: 'gen-studio-Qwen3.6-27B-ygNP',
     messages: [prompt, first.message, createUserMessage({ content: [{ type: 'text', text: '继续' }], source: { kind: 'user' } })] })
   expect(next.finish).toEqual({ kind: 'stop' })
-  expect(server.requests[1]).toMatchObject({ max_tokens: 32768, messages: [
+  expect(server.requests[1]).toMatchObject({ max_tokens: 128_000, messages: [
     { role: 'user', content: 'Complete the report.' },
     { role: 'assistant', content: 'partial answer' },
     { role: 'user', content: '继续' },

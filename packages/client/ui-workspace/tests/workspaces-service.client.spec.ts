@@ -15,7 +15,7 @@ import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { LayoutController } from '@deepseek-ai/dsh-client-ui-layout/client'
-import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { MainPanelId, PanelInfo } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import type { DraftInitializationOptions, SessionInputResolver } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { RowToast } from '../src/client/contract/slots.ts'
@@ -287,11 +287,12 @@ function bench(options: BenchOptions = {}) {
   ctx.provide('locale', locale)
   const requestDraftInitialization = vi.fn<SessionInputResolver['requestDraftInitialization']>(() => 'applied')
   if (options.conversation !== false) ctx.provide('conversation', { input: { requestDraftInitialization } })
+  const panelInfo = createSnapshotStore<PanelInfo>({ activePanelId: null })
   const layout = new LayoutController({
-    selectPanel: vi.fn(), retainMainPanels: vi.fn(),
+    selectPanel: (activePanelId) => { panelInfo.set({ activePanelId }) }, retainMainPanels: vi.fn(),
     setSidebar: vi.fn(), toggleSidebar: vi.fn(), setViewportWidth: vi.fn(),
     setRightbar: vi.fn(), openRightbar: vi.fn(), closeRightbar: vi.fn(),
-  }, () => true, createSnapshotStore({ activePanelId: null }))
+  }, () => true, panelInfo)
   const selectPanel = vi.spyOn(layout, 'selectPanel')
   ctx.provide('layout', layout)
   ctx.effect(() => () => { layout.dispose() })
@@ -1499,7 +1500,7 @@ describe('UiWorkspaceService', () => {
     b.workspaces.list.set(workspaceState([], [sid('current')]))
 
     expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
-    expect(b.selectPanel).toHaveBeenCalledTimes(2)
+    expect(b.layout.panelInfo.getSnapshot().activePanelId).toBeNull()
   })
 
   it('clears a selected Session after archiving it without an intervening snapshot', async () => {
@@ -1510,7 +1511,25 @@ describe('UiWorkspaceService', () => {
     await b.uiWorkspace.archiveSession(sid('current'))
 
     expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
-    expect(b.selectPanel).toHaveBeenCalledTimes(2)
+    expect(b.layout.panelInfo.getSnapshot().activePanelId).toBeNull()
+  })
+
+  it.each(['snapshot', 'command'] as const)('keeps the Office panel open when an archive %s clears the main Session', async (source) => {
+    const b = bench()
+    const sessionId = sid('current')
+    const officePanel = 'office-agents' as MainPanelId
+    b.uiWorkspace.openSession(sessionId)
+    b.layout.selectPanel(officePanel)
+
+    if (source === 'snapshot') {
+      b.workspaces.list.set(workspaceState([], [sessionId]))
+    } else {
+      b.workspaces.onArchive = async () => {}
+      await b.uiWorkspace.archiveSession(sessionId)
+    }
+
+    expect(b.layout.panelInfo.getSnapshot().activePanelId).toBe(officePanel)
+    expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
   })
 
   it('forwards archive commands and preserves failures', async () => {

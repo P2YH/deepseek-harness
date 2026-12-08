@@ -33,7 +33,7 @@ describe('web e2e: intranet distribution', () => {
 
   it('opens a workspace with the intranet default and no official onboarding', async () => {
     expect(scaffold.ctx.agentDefaultModel.currentSelection()).toEqual({ provider: 'dizhi', model: 'gen-studio-Qwen3.6-27B-ygNP' })
-    expect(scaffold.ctx.llm.listProviders()).toEqual([{ id: 'hezhi-dsv4', name: '核智 DeepSeek' }, { id: 'dizhi', name: '地质科技' }])
+    expect(scaffold.ctx.llm.listProviders()).toEqual([{ id: 'dizhi', name: '地研院' }])
     expect(await page.getByRole('dialog').count()).toBe(0)
     expect(await page.locator('[data-composer-input]').first().getAttribute('contenteditable')).toBe('true')
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -41,13 +41,12 @@ describe('web e2e: intranet distribution', () => {
     await settings.getByRole('button', { name: 'Models', exact: true }).click()
     await settings.getByText('Intranet mode: official account and public companion services are disabled. Existing settings are retained.', { exact: true }).waitFor()
     expect(await settings.getByText('DeepSeek Account', { exact: true }).count()).toBe(0)
-    await settings.getByText('核智 DeepSeek', { exact: true }).first().waitFor()
-    await settings.getByText('地质科技', { exact: true }).first().waitFor()
+    await settings.getByText('地研院', { exact: true }).first().waitFor()
     await compareOrRefreshGolden(join(EXPECTED, 'models.expected.md'),
       await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), webSnapshotMode())
     await settings.getByRole('button', { name: 'Close', exact: true }).click()
     const selector = page.getByRole('button', { name: /^Select model/ })
-    await expect.poll(() => selector.getAttribute('aria-label')).toBe('Select model, current 地质科技 Qwen3.6-27B, reasoning effort Off')
+    await expect.poll(() => selector.getAttribute('aria-label')).toBe('Select model, current qwen4, reasoning effort Off')
     await selector.click()
     await page.getByRole('menuitem', { name: /Effort/ }).click()
     await expect.poll(() => page.getByRole('menuitemradio').allTextContents()).toEqual(['Off', 'High'])

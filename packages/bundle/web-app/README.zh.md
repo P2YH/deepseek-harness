@@ -46,11 +46,7 @@ dsh --profile web --no-open --port 8080
 
 已保存的模型选择覆盖组合默认值。设置卡接受兼容 Messages 的 API 地址与凭据引用。
 
-内网模型目录内置 **地质科技**（`dizhi` / `gen-studio-Qwen3.6-27B-ygNP`），使用 `http://10.76.22.59/openai/v1`、凭据引用 `DIZHI_API_KEY`，并通过 Chat Completions 发送 `max_tokens`。模型声明“关闭”（默认）和“高”两个思考选项；Qwen chat-template 格式在关闭时发送 `chat_template_kwargs.enable_thinking: false`，选择高时发送 `true`。仅声明文本输入；思考开关、流式输出、视觉和工具调用须在真实服务上验证。
-
-该 route 不覆盖容量，沿用官方适配器默认值，目前为 262,144 上下文 token 和 32,768 输出 token，实际输出额度受 SDK 剩余上下文计算约束。这些回退值不代表已经验证的服务端能力。已有 Profile 覆盖配置仍优先；按[内网配置说明](../../../docs/cookbook/intranet-model-packaging.zh.md#installation-and-upgrades)合并 Qwen 思考配置，并删除该模型原有的临时 `contextWindow: 32768` 与 `maxTokens: 8192` 字段。
-
-内网模型目录还内置 **核智 DeepSeek**（`hezhi-dsv4` / `dsv4`，显示名为 `deepseek-v4-flash`）和 **地质科技**。核智 DeepSeek 使用 `http://10.139.133.3:8001/hz_model_dpsk/v1`、凭据引用 `HEZHI_DSV4_API_KEY`，并通过 Chat Completions 发送 `max_tokens`。该 route 仅声明文本输入且不发送思考参数；流式输出、工具调用和模型容量仍须在真实服务上验证。
+内网模型目录仅内置 **地研院** 的 **qwen4**（`dizhi` / `gen-studio-Qwen3.6-27B-ygNP`）。它使用凭据引用 `DIZHI_API_KEY`，Chat Completions、文本输入和 Qwen 思考开关见[内网配置说明](../../../docs/cookbook/intranet-model-packaging.zh.md#endpoints)。已有 Profile 覆盖配置优先于内置配置。
 
 ### 配置
 

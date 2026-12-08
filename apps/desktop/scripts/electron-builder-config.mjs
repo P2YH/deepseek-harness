@@ -1,7 +1,7 @@
 import { readInstallerLocales, renderInstallerStrings } from './installer-locales.mjs'
 import { officePackageDirectories } from '../../../scripts/libreoffice-packages.mjs'
 import { resolveDesktopDistributionMode } from './desktop-distribution-mode.mjs'
-import { resolveIntranetModelKeysFile } from './intranet-model-keys.mjs'
+import { readIntranetModelKeysFile, resolveIntranetModelKeysFile } from './intranet-model-keys.mjs'
 import { resolveBundledPluginsDirectory } from './bundled-plugins.mjs'
 import { X509Certificate } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -173,7 +173,6 @@ export function createElectronBuilderConfig(
     asarUnpack: unpack,
     extraResources: [
       { from: buildPaths.runtime, to: 'runtime' },
-      ...(intranetKeysFile === undefined ? [] : [{ from: intranetKeysFile, to: 'intranet-model-credentials.json' }]),
       ...(bundledPlugins === undefined ? [] : [{ from: bundledPlugins, to: 'bundled-plugins' }]),
       { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
@@ -231,11 +230,14 @@ export function createElectronBuilderConfig(
         await cp(bundledPlugins, packagedPlugins, { recursive: true, force: true })
         verifyBundledPlugins(packagedPlugins)
       }
-      if (intranetKeysFile !== undefined) {
-        const packagedKeys = join(resourcesDir, 'intranet-model-credentials.json')
-        resolveIntranetModelKeysFile({ ...env, DSH_DESKTOP_INTRANET_MODEL_KEYS_FILE: packagedKeys })
-        if (!(await readFile(packagedKeys)).equals(await readFile(intranetKeysFile))) {
-          throw new Error('desktop package: intranet deployment credentials do not match the selected file')
+      const packagedKeys = join(resourcesDir, 'intranet-model-credentials.json')
+      if (intranetKeysFile === undefined) {
+        await rm(packagedKeys, { force: true })
+      } else {
+        const credentials = JSON.stringify(readIntranetModelKeysFile(intranetKeysFile)) + '\n'
+        await writeFile(packagedKeys, credentials, { mode: 0o600 })
+        if (await readFile(packagedKeys, 'utf8') !== credentials) {
+          throw new Error('desktop package: intranet deployment credential verification failed')
         }
       }
       if (resolvedPlatform === 'darwin' && update !== undefined) {

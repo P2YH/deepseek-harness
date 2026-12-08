@@ -24,27 +24,8 @@
   config:
     providers: !!js |
       ctx.get('distributionMode') === 'intranet' ? {
-        'hezhi-dsv4': {
-          displayName: '核智 DeepSeek',
-          api: 'openai-completions',
-          baseURL: 'http://10.139.133.3:8001/hz_model_dpsk/v1',
-          apiKeyEnv: 'HEZHI_DSV4_API_KEY',
-          reasoning: 'off',
-          compat: {
-            supportsStore: false,
-            supportsDeveloperRole: false,
-            supportsReasoningEffort: false,
-            supportsUsageInStreaming: false,
-            maxTokensField: 'max_tokens',
-          },
-          models: [{
-            id: 'dsv4',
-            name: 'deepseek-v4-flash',
-            input: ['text'],
-          }],
-        },
         dizhi: {
-          displayName: '地质科技',
+          displayName: '地研院',
           api: 'openai-completions',
           baseURL: 'http://10.76.22.59/openai/v1',
           apiKeyEnv: 'DIZHI_API_KEY',
@@ -59,7 +40,7 @@
           },
           models: [{
             id: 'gen-studio-Qwen3.6-27B-ygNP',
-            name: '地质科技 Qwen3.6-27B',
+            name: 'qwen4',
             input: ['text'],
             reasoningEfforts: { off: null, high: 'high' },
           }],

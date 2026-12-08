@@ -1,6 +1,6 @@
 - dialog "Settings":
+  - text: Settings
   - navigation:
-    - text: Settings
     - button "General"
     - button "Models"
     - button "Built-in plugins"
@@ -12,11 +12,7 @@
   - note: "Intranet mode: official account and public companion services are disabled. Existing settings are retained."
   - list:
     - listitem:
-      - text: 核智 DeepSeek Custom
-      - img "API key missing"
-      - button "Edit 核智 DeepSeek (hezhi-dsv4)": Edit
-    - listitem:
-      - text: 地质科技 Custom
+      - text: 地研院 Custom
       - img "API key configured"
-      - button "Edit 地质科技 (dizhi)": Edit
+      - button "Edit 地研院 (dizhi)": Edit
   - button "Add model provider"

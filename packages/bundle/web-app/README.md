@@ -46,11 +46,7 @@ After startup you see a `dsh web:` line whose root URL carries a fresh process t
 
 Saved model selections override the composition default. The settings card accepts a Messages-compatible API address and a credential reference.
 
-The intranet catalog includes **地质科技** (`dizhi` / `gen-studio-Qwen3.6-27B-ygNP`), using `http://10.76.22.59/openai/v1`, the `DIZHI_API_KEY` credential reference and Chat Completions with `max_tokens`. Its declared reasoning choices are Off (default) and High; the Qwen chat-template dialect sends `chat_template_kwargs.enable_thinking: false` for Off and `true` for High. Only text input is declared; the thinking toggle, streaming, vision and tool calling require validation against the service.
-
-This route omits capacity overrides and uses the official adapter defaults, currently 262,144 context tokens and 32,768 output tokens, subject to the SDK's remaining-context calculation. These fallback values do not establish server capabilities. Existing profile overrides remain authoritative; merge the Qwen reasoning configuration and remove the old provisional `contextWindow: 32768` and `maxTokens: 8192` fields as described in [intranet configuration](../../../docs/cookbook/intranet-model-packaging.md#installation-and-upgrades).
-
-The intranet catalog includes **核智 DeepSeek** (`hezhi-dsv4` / `dsv4`, displayed as `deepseek-v4-flash`) and **地质科技**. The DeepSeek route uses `http://10.139.133.3:8001/hz_model_dpsk/v1`, Bearer authentication from `HEZHI_DSV4_API_KEY`, and Chat Completions with `max_tokens`. The route declares text input and no reasoning parameter; streaming, tools and the model's capacity still require validation against the deployment.
+The intranet catalog ships **地研院** with one model, **qwen4** (`dizhi` / `gen-studio-Qwen3.6-27B-ygNP`). It uses the `DIZHI_API_KEY` credential reference and follows the [intranet configuration](../../../docs/cookbook/intranet-model-packaging.md#endpoints) for Chat Completions, text input and the Qwen reasoning toggle. Existing Profile overrides take precedence over the built-in configuration.
 
 ### Configuration
 

@@ -90,7 +90,7 @@ export interface UiWorkspace {
    */
   startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void
   /**
-   * Archive a Session and clear it when it is the current selection.
+   * Archive a Session and clear it when selected in the main Conversation, preserving the active panel.
    * @param sessionId - Session to archive.
    * @param options - `stopActivity` asks the Host to stop the Session's running work instead of refusing.
    */
@@ -355,6 +355,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
         return
       }
       this.clearMain()
+      this.ctx.layout.selectPanel(null)
       return
     }
     const opening = this.openWorkspace(target, initializeDraft ? (id) => {
@@ -517,7 +518,6 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     this.mainReference = undefined
     this.selection.set({})
     previous?.release()
-    this.ctx.layout.selectPanel(null)
   }
 
   private replaceMain(
