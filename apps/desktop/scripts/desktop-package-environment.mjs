@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url'
 import { resolveDesktopDistributionMode } from './desktop-distribution-mode.mjs'
 import { readDesktopPackageSettings as readSettings } from './desktop-file-settings.mjs'
 import { resolveDesktopAppId, resolveMacOSNotarizationEnvironment, resolveMacOSSigningEnvironment, resolveNpmRegistry } from './desktop-release-environment.mjs'
-import { resolveDesktopAutoUpdateConfig } from './desktop-auto-update-environment.mjs'
+import { resolveDesktopAutoUpdateConfig, resolveIntranetAutoUpdateConfig } from './desktop-auto-update-environment.mjs'
 import { createWindowsTokenSigner } from './windows-sign.mjs'
-import { resolveDesktopPolicyEnvironment } from './desktop-policy-environment.mjs'
+import { resolveDesktopPolicyEnvironment, resolveIntranetPolicyEnvironment } from './desktop-policy-environment.mjs'
 import { validateMacOSSignatureCacheDirectory } from './macos-signature-cache-directory.mjs'
 import { resolveMacOSPackageSettings } from './macos-package-settings.mjs'
 import { resolveWindowsSignatureCacheDirectory } from './windows-signature-cache-directory.mjs'
@@ -18,10 +18,10 @@ import { resolveBundledPluginsDirectory } from './bundled-plugins.mjs'
 import { resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
 
 const APP_ROOT = fileURLToPath(new URL('..', import.meta.url))
-const SHARED_SETTING = /^(?:DSH_DISTRIBUTION_MODE|DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|NPM_REGISTRY|BUNDLED_PLUGINS_DIR|INTRANET_MODEL_KEYS_FILE|MANDATORY_UPDATE_(?:CONFIG|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_RELEASE_ID|DOWNLOAD_PROD_EO_ZONE_ID|DOWNLOAD_(?:TEST|PROD)_(?:ORIGIN|COS_BUCKET|COS_SECRET_ID|COS_SECRET_KEY))$/u
+const SHARED_SETTING = /^(?:DSH_DISTRIBUTION_MODE|DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|UPDATE_(?:ORIGIN|PATH_PREFIX|CHANNEL)|NPM_REGISTRY|BUNDLED_PLUGINS_DIR|INTRANET_MODEL_KEYS_FILE|MANDATORY_UPDATE_(?:CONFIG|ORIGIN|(?:TEST|PROD)_ORIGIN))|DOWNLOAD_TEST_RELEASE_ID|DOWNLOAD_PROD_EO_ZONE_ID|DOWNLOAD_(?:TEST|PROD)_(?:ORIGIN|COS_BUCKET|COS_SECRET_ID|COS_SECRET_KEY))$/u
 const WINDOWS_SETTING = /^DSH_DESKTOP_WINDOWS_(?:CER_FILE|SIGNTOOL|KEY_CONTAINER|TOKEN_PIN|SIGNATURE_CACHE_DIR|SIGNATURE_CACHE_CONCURRENCY|PACK_CONCURRENCY|COMPRESSION_LEVEL)$/u
 const MACOS_SETTING = /^(?:DSH_DISTRIBUTION_MODE|DSH_DESKTOP_MACOS_(?:SIGNING_IDENTITY|TEAM_ID|SIGNATURE_CACHE_DIR|PACK_CONCURRENCY|ZIP_COMPRESSION_LEVEL|DOWNLOAD_PROXY|NOTARIZATION_PROXY)|APPLE_(?:API_KEY|API_KEY_ID|API_ISSUER|ID|APP_SPECIFIC_PASSWORD|TEAM_ID|KEYCHAIN|KEYCHAIN_PROFILE)|CSC_(?:LINK|KEY_PASSWORD))$/u
-const AMBIENT_RELEASE_SETTING = /^(?:DSH_DISTRIBUTION_MODE|DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|BUNDLED_PLUGINS_DIR|INTRANET_MODEL_KEYS_FILE|MANDATORY_UPDATE_.*|WINDOWS_.*|MACOS_.*)|APPLE_.*|(?:WIN_)?CSC_.*|DOWNLOAD_(?:TEST|PROD)_.*)$/iu
+const AMBIENT_RELEASE_SETTING = /^(?:DSH_DISTRIBUTION_MODE|DSH_DESKTOP_(?:APP_ID|AUTO_UPDATE_ENV|UPDATE_(?:ORIGIN|PATH_PREFIX)|BUNDLED_PLUGINS_DIR|INTRANET_MODEL_KEYS_FILE|MANDATORY_UPDATE_.*|WINDOWS_.*|MACOS_.*)|APPLE_.*|(?:WIN_)?CSC_.*|DOWNLOAD_(?:TEST|PROD)_.*)$/iu
 const EXTRA_FILE_SETTINGS = ['DSH_DESKTOP_BUNDLED_PLUGINS_DIR', 'DSH_DESKTOP_INTRANET_MODEL_KEYS_FILE']
 
 /**
@@ -132,7 +132,12 @@ export function validateDesktopPackageEnvironment(environment, target, options =
   resolveIntranetModelKeysFile(environment)
   resolveBundledPluginsDirectory(environment)
   if (intranet && target.platform !== 'win32') throw new Error('desktop package: intranet builds require Windows')
-  if (!intranet && (target.platform !== 'darwin' || !options.unsigned)) resolveDesktopPolicyEnvironment(environment)
+  if (intranet) {
+    resolveIntranetAutoUpdateConfig(environment, target.platform, target.arch)
+    resolveIntranetPolicyEnvironment(environment)
+  } else if (target.platform !== 'darwin' || !options.unsigned) {
+    resolveDesktopPolicyEnvironment(environment)
+  }
   if (target.platform === 'darwin') resolveMacOSPackageSettings(environment)
   else resolveWindowsPackageSettings(environment)
   if (options.unsigned) return

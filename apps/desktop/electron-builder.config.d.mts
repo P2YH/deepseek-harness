@@ -18,6 +18,8 @@ export interface DesktopElectronBuilderConfig {
   readonly extraMetadata: {
     readonly dshDesktopAppId: string
     readonly dshDistributionMode: DistributionMode
+    readonly dshDesktopUpdateChannel?: 'nightly' | 'stable'
+    readonly dshUpdatesEnabled?: true
     readonly dshBundledPlugins?: true
     readonly dshIntranetModelCredentials?: true
     readonly dshOutlineAccountLogin?: true
@@ -68,7 +70,7 @@ export interface DesktopElectronBuilderConfig {
   readonly afterPack: (context: AfterPackContext) => Promise<void>
   readonly afterSign: (context: AfterPackContext) => Promise<void>
   readonly artifactBuildCompleted: (artifact: { readonly file: string }) => Promise<void> | undefined
-  readonly publish: readonly [{ readonly provider: 'generic', readonly url: string }] | null
+  readonly publish: readonly [{ readonly provider: 'generic', readonly url: string, readonly channel?: 'nightly' | 'stable' }] | null
 }
 
 /**

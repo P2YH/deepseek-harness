@@ -7,6 +7,7 @@ import {
   resolveDesktopAutoUpdateEnvironment,
   resolveDesktopAutoUpdateTarget,
   resolveDesktopUploadConfig,
+  resolveIntranetAutoUpdateConfig,
 } from '../scripts/desktop-auto-update-environment.mjs'
 
 const RELEASE_ID = '0123456789abcdef0123456789abcdef'
@@ -137,4 +138,42 @@ it.each([['darwin', 'arm64', 'mac-arm64', 'stable-mac.yml'], ['darwin', 'x64', '
   expect(config.binaryKeyPrefix).toBe(`dsh-desk/bin/${target}/stable`)
   expect(desktopUpdateMetadataFilename('1.0.0', platform, config.channel)).toBe(filename)
   expect(() => resolveDesktopAutoUpdateConfig({ DSH_DESKTOP_UPDATE_CHANNEL: 'latest' }, platform, arch)).toThrow(/channel/u)
+})
+
+describe('intranet custom update origin', () => {
+  it('returns undefined when no intranet update origin is set', () => {
+    expect(resolveIntranetAutoUpdateConfig({}, 'win32', 'x64')).toBeUndefined()
+  })
+
+  it('accepts private RFC1918 HTTP and HTTPS origins with default stable channel and xiaoyou prefix', () => {
+    expect(resolveIntranetAutoUpdateConfig({
+      DSH_DESKTOP_UPDATE_ORIGIN: 'http://10.56.11.22:18090/',
+    }, 'win32', 'x64')).toEqual({
+      environment: 'intranet',
+      channel: 'stable',
+      target: 'win-x64',
+      origin: 'http://10.56.11.22:18090',
+      keyPrefix: 'xiaoyou/feeds/win-x64',
+      binaryKeyPrefix: 'xiaoyou/bin/win-x64',
+      publicUrl: 'http://10.56.11.22:18090/xiaoyou/feeds/win-x64/',
+    })
+    expect(resolveIntranetAutoUpdateConfig({
+      DSH_DESKTOP_UPDATE_ORIGIN: 'https://update.corp.local',
+      DSH_DESKTOP_UPDATE_CHANNEL: 'nightly',
+      DSH_DESKTOP_UPDATE_PATH_PREFIX: 'custom-app',
+    }, 'win32', 'x64')).toMatchObject({
+      channel: 'nightly',
+      publicUrl: 'https://update.corp.local/custom-app/feeds/win-x64/',
+      binaryKeyPrefix: 'custom-app/bin/win-x64',
+    })
+  })
+
+  it.each([
+    'http://example.com:18090',
+    'http://8.8.8.8:18090',
+    'http://10.56.11.22:18090/path',
+    'http://user:pass@10.56.11.22:18090',
+  ])('rejects disallowed intranet update origin %s', (origin) => {
+    expect(() => resolveIntranetAutoUpdateConfig({ DSH_DESKTOP_UPDATE_ORIGIN: origin }, 'win32', 'x64')).toThrow()
+  })
 })

@@ -14,6 +14,7 @@ import { createDesktopBrowserBridge } from './preload-browser.ts'
 import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
 
 const intranet = process.argv.includes('--dsh-distribution-mode=intranet')
+const mandatoryOverlayEnabled = !intranet || process.argv.includes('--dsh-mandatory-update=1')
 
 function createProductApi(): DshDesktopProductApi {
   return {
@@ -102,7 +103,7 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
     else body.setAttribute('tabindex', previous)
   })
   syncWindowsAppearance()
-  if (!intranet && process.platform === 'win32') installMandatoryUpdateOverlay()
+  if (mandatoryOverlayEnabled && process.platform === 'win32') installMandatoryUpdateOverlay()
   contextBridge.exposeInMainWorld('__DSH_DIRECTORY_PICKER__', {
     pick: () => ipcRenderer.invoke(DESKTOP_IPC.directoryPick) as Promise<string | null>,
   })

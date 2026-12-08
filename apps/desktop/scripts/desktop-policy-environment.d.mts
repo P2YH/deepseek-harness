@@ -13,3 +13,10 @@ export interface DesktopPolicyEnvironment {
  * @returns Policy metadata with deployment-selected origin and authentication.
  */
 export function resolveDesktopPolicyEnvironment(environment: NodeJS.ProcessEnv): DesktopPolicyEnvironment
+
+/**
+ * Resolve optional intranet mandatory-update policy metadata (anonymous, HTTPS or private RFC1918 HTTP).
+ * @param environment File-owned release settings.
+ * @returns Policy metadata when DSH_DESKTOP_MANDATORY_UPDATE_ORIGIN is set, otherwise undefined.
+ */
+export function resolveIntranetPolicyEnvironment(environment: NodeJS.ProcessEnv): DesktopPolicyEnvironment | undefined

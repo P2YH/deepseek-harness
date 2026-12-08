@@ -353,3 +353,49 @@ it('ships only explicitly configured intranet resources and resolves file-owned 
   writeFileSync(join(root, '.env.windows'), 'DSH_DISTRIBUTION_MODE=intranet\n')
   expect(loadDesktopPackageEnvironment('win32', env, root)).not.toHaveProperty('DSH_DESKTOP_BUNDLED_PLUGINS_DIR')
 })
+
+it('upgrades the bundled pet Electron runtime when a newer release changes its manifest digest', async () => {
+  const { resources, manager } = setup(true)
+  addPet(resources)
+  await manager.applyRelease()
+  expect(readFileSync(join(manager.paths.home, 'electron/resources/default_app.asar'), 'utf8')).toBe('helper runtime')
+
+  // Simulate a new Xiaoyou release shipping an updated pet Electron runtime.
+  const updatedAsar = 'helper runtime v2'
+  writeFileSync(join(resources, 'dsh-pet/electron/resources/default_app.asar'), updatedAsar)
+  const manifestFile = join(resources, 'plugins.json')
+  const inventory = JSON.parse(readFileSync(manifestFile, 'utf8')) as {
+    plugins: { name: string; electronFiles?: { path: string; sha256: string }[] }[]
+  }
+  const pet = inventory.plugins.find(plugin => plugin.name === 'dsh-pet')!
+  const asarEntry = pet.electronFiles!.find(file => file.path === 'resources/default_app.asar')!
+  asarEntry.sha256 = createHash('sha256').update(updatedAsar).digest('hex')
+  writeFileSync(manifestFile, JSON.stringify(inventory))
+
+  await manager.applyRelease()
+  expect(readFileSync(join(manager.paths.home, 'electron/resources/default_app.asar'), 'utf8')).toBe(updatedAsar)
+})
+
+it('embeds intranet update publish config and dshUpdatesEnabled when DSH_DESKTOP_UPDATE_ORIGIN is set', () => {
+  const { resources } = setup(true)
+  const config = createElectronBuilderConfig({
+    DSH_DESKTOP_APP_ID: 'com.xiaoyou.assistant',
+    DSH_DISTRIBUTION_MODE: 'intranet',
+    DSH_DESKTOP_UNSIGNED: '1',
+    DSH_DESKTOP_BUNDLED_PLUGINS_DIR: resources,
+    DSH_DESKTOP_UPDATE_ORIGIN: 'http://10.56.11.22:18090',
+    DSH_DESKTOP_MANDATORY_UPDATE_ORIGIN: 'http://10.56.11.22:18090',
+  }, 'win32', 'x64')
+  expect(config.extraMetadata.dshUpdatesEnabled).toBe(true)
+  expect(config.extraMetadata.dshDesktopUpdateChannel).toBe('stable')
+  expect(config.extraMetadata.dshMandatoryUpdatePolicy).toMatchObject({
+    origin: 'http://10.56.11.22:18090',
+    allowedPageOrigins: ['http://10.56.11.22:18090'],
+    authentication: 'anonymous',
+  })
+  expect(config.publish).toEqual([{
+    provider: 'generic',
+    url: 'http://10.56.11.22:18090/xiaoyou/feeds/win-x64/',
+    channel: 'stable',
+  }])
+})

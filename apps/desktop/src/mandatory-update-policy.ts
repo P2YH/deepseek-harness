@@ -38,11 +38,24 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 }
 
-function origin(value: unknown, local: boolean): string {
+function isPrivateIntranetHost(hostname: string): boolean {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(hostname)
+  if (!match) return false
+  const octets = match.slice(1).map(Number)
+  if (octets.some(octet => octet < 0 || octet > 255)) return false
+  const [a, b] = octets as [number, number, number, number]
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+}
+
+function origin(value: unknown, local: boolean, allowPrivateHttp = false): string {
   if (typeof value !== 'string') throw new Error('desktop policy: origin must be a URL')
   const url = new URL(value)
+  const httpAllowed = url.protocol === 'http:' && (
+    (local && url.hostname === '127.0.0.1')
+    || (allowPrivateHttp && isPrivateIntranetHost(url.hostname))
+  )
   if (url.username !== '' || url.password !== '' || url.pathname !== '/' || url.search !== '' || url.hash !== ''
-    || (url.protocol !== 'https:' && !(local && url.protocol === 'http:' && url.hostname === '127.0.0.1'))) {
+    || (url.protocol !== 'https:' && !httpAllowed)) {
     throw new Error('desktop policy: expected an HTTPS origin without credentials, path, query, or fragment')
   }
   return url.origin
@@ -52,9 +65,10 @@ function origin(value: unknown, local: boolean): string {
  * Resolve deployment JSON without guessing a production service or download destination.
  * @param input - Parsed configuration with origin and allowedPageOrigins; absent configuration disables policy queries.
  * @param allowLoopback - Explicit unpackaged/test permission for an HTTP 127.0.0.1 policy origin only.
+ * @param allowPrivateHttp - Explicit intranet permission for private RFC1918 IPv4 HTTP origins.
  * @returns Validated polling options, or undefined when unconfigured.
  */
-export function resolveDesktopPolicyConfig(input: unknown, allowLoopback = false): DesktopPolicyConfig | undefined {
+export function resolveDesktopPolicyConfig(input: unknown, allowLoopback = false, allowPrivateHttp = false): DesktopPolicyConfig | undefined {
   if (input === undefined) return undefined
   const value = record(input)
   if (value === undefined || !Array.isArray(value.allowedPageOrigins) || value.allowedPageOrigins.length === 0) {
@@ -85,9 +99,10 @@ export function resolveDesktopPolicyConfig(input: unknown, allowLoopback = false
   if (typeof jitter !== 'number' || !Number.isFinite(jitter) || jitter < 0 || jitter > 1 || maxBackoffMs < intervalMs) {
     throw new Error('desktop policy: jitter must be in [0, 1] and maxBackoffMs must cover intervalMs')
   }
+  const privateHttp = authentication === 'anonymous' && allowPrivateHttp
   return {
-    origin: origin(value.origin, authentication === 'anonymous' && allowLoopback),
-    allowedPageOrigins: value.allowedPageOrigins.map(item => origin(item, false)),
+    origin: origin(value.origin, authentication === 'anonymous' && allowLoopback, privateHttp),
+    allowedPageOrigins: value.allowedPageOrigins.map(item => origin(item, false, privateHttp)),
     allowedAuthOrigins: authentication === 'feishu-test' ? (authOrigins as unknown[]).map(item => origin(item, false)) : [],
     intervalMs, timeoutMs: duration('timeoutMs', 15_000), maxBackoffMs, jitter, authentication,
   }
@@ -103,7 +118,8 @@ export function desktopPolicyPage(value: unknown, allowedOrigins: readonly strin
   if (typeof value !== 'string' || value.length > 2048) return undefined
   let url: URL
   try { url = new URL(value) } catch { return undefined }
-  return url.protocol === 'https:' && url.username === '' && url.password === '' && allowedOrigins.includes(url.origin)
+  const allowedProtocol = url.protocol === 'https:' || (url.protocol === 'http:' && isPrivateIntranetHost(url.hostname))
+  return allowedProtocol && url.username === '' && url.password === '' && allowedOrigins.includes(url.origin)
     ? url.href : undefined
 }
 

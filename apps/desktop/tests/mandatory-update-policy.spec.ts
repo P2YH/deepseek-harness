@@ -214,6 +214,23 @@ describe('policy deployment and page validation', () => {
     expect(desktopPolicyPage(url, deployment.allowedPageOrigins)).toBeUndefined()
   })
 
+  it('accepts private RFC1918 HTTP policy and download origins only when allowPrivateHttp is enabled', () => {
+    const intranetDeployment = {
+      ...deployment,
+      origin: 'http://10.56.11.22:18090',
+      allowedPageOrigins: ['http://10.56.11.22:18090'],
+    }
+    expect(() => resolveDesktopPolicyConfig(intranetDeployment)).toThrow('HTTPS')
+    expect(() => resolveDesktopPolicyConfig(intranetDeployment, true, false)).toThrow('HTTPS')
+    const resolved = resolveDesktopPolicyConfig(intranetDeployment, false, true)!
+    expect(resolved.origin).toBe('http://10.56.11.22:18090')
+    expect(resolved.allowedPageOrigins).toEqual(['http://10.56.11.22:18090'])
+    expect(desktopPolicyPage('http://10.56.11.22:18090/xiaoyou/latest/xiaoyou-latest-windows-x64.exe', resolved.allowedPageOrigins))
+      .toBe('http://10.56.11.22:18090/xiaoyou/latest/xiaoyou-latest-windows-x64.exe')
+    expect(desktopPolicyPage('http://example.com/a.exe', ['http://example.com'])).toBeUndefined()
+    expect(() => resolveDesktopPolicyConfig({ ...intranetDeployment, origin: 'http://8.8.8.8:18090' }, false, true)).toThrow('HTTPS')
+  })
+
   it.each([{ intervalMs: 0 }, { timeoutMs: 1.5 }, { maxBackoffMs: 1000 }, { jitter: 2 }, { allowedPageOrigins: [] },
     { origin: 'https://example.com/path' }, { authentication: 'feishu' },
     { authentication: 'feishu-test', origin: 'http://127.0.0.1:9000' }])('rejects invalid deployment input: %j', (change) => {

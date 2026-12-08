@@ -1,5 +1,5 @@
 /** Resolve the required policy service from the same deployment as updater publication. */
-import { resolveDesktopAutoUpdateEnvironment } from './desktop-auto-update-environment.mjs'
+import { intranetUpdateOrigin, resolveDesktopAutoUpdateEnvironment } from './desktop-auto-update-environment.mjs'
 
 function origin(value, name) {
   let url
@@ -41,4 +41,35 @@ export function resolveDesktopPolicyEnvironment(environment) {
     allowedPageOrigins: pages.map(value => origin(value, 'allowedPageOrigins')),
     ...(deployment === 'test' ? { allowedAuthOrigins: authOrigins.map(value => origin(value, 'allowedAuthOrigins')) } : {}),
     authentication: deployment === 'test' ? 'feishu-test' : 'anonymous' }
+}
+
+/**
+ * Resolve optional intranet mandatory-update policy metadata (anonymous, HTTPS or private RFC1918 HTTP).
+ * @param {NodeJS.ProcessEnv} environment File-owned release settings.
+ * @returns {{ origin: string, allowedPageOrigins: string[], authentication: 'anonymous', [key: string]: unknown } | undefined}
+ */
+export function resolveIntranetPolicyEnvironment(environment) {
+  const rawOrigin = environment.DSH_DESKTOP_MANDATORY_UPDATE_ORIGIN?.trim()
+  if (!rawOrigin) return undefined
+  const selected = intranetUpdateOrigin(rawOrigin, 'DSH_DESKTOP_MANDATORY_UPDATE_ORIGIN')
+  const rawUpdateOrigin = environment.DSH_DESKTOP_UPDATE_ORIGIN?.trim()
+  const updateOrigin = rawUpdateOrigin ? intranetUpdateOrigin(rawUpdateOrigin, 'DSH_DESKTOP_UPDATE_ORIGIN') : undefined
+  let settings = {}
+  if (environment.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG !== undefined && environment.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG.trim() !== '') {
+    try { settings = JSON.parse(environment.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG) }
+    catch { throw new Error('desktop package: DSH_DESKTOP_MANDATORY_UPDATE_CONFIG must be valid JSON') }
+  }
+  if (typeof settings !== 'object' || settings === null || Array.isArray(settings)
+    || 'origin' in settings || 'authentication' in settings || 'allowedAuthOrigins' in settings) {
+    throw new Error('desktop package: intranet policy options must be an object without origin, authentication, or allowedAuthOrigins')
+  }
+  const defaultPages = updateOrigin && updateOrigin !== selected ? [selected, updateOrigin] : [selected]
+  const pages = settings.allowedPageOrigins ?? defaultPages
+  if (!Array.isArray(pages) || pages.length === 0) throw new Error('desktop package: allowedPageOrigins must be a nonempty array')
+  return {
+    ...settings,
+    origin: selected,
+    allowedPageOrigins: pages.map(value => intranetUpdateOrigin(value, 'allowedPageOrigins')),
+    authentication: 'anonymous',
+  }
 }

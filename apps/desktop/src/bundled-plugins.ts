@@ -124,19 +124,44 @@ function verifyElectron(directory: string, files: NonNullable<BundledPlugin['ele
   }
 }
 
+function petElectronManifestDigest(files: NonNullable<BundledPlugin['electronFiles']>): string {
+  const hash = createHash('sha256')
+  for (const file of files) hash.update(`${file.path}\0${file.sha256}\n`)
+  return hash.digest('hex')
+}
+
 function seedPetElectron(home: string, directory: string, plugin: BundledPlugin): void {
-  if (plugin.electronFiles === undefined || existsSync(join(home, 'electron/electron.exe'))) return
+  if (plugin.electronFiles === undefined) return
   const destination = join(home, 'electron')
-  if (pathExists(destination)) throw new Error('desktop bundled plugins: existing pet Electron runtime is incomplete')
+  const markerPath = join(destination, '.electron-manifest-sha256')
+  const expectedDigest = petElectronManifestDigest(plugin.electronFiles)
+  const hasExecutable = existsSync(join(destination, 'electron.exe'))
+  if (hasExecutable) {
+    // Legacy/user-managed runtimes without a manifest marker, or runtimes already matching this release, are preserved.
+    if (!existsSync(markerPath)) return
+    const currentDigest = readFileSync(markerPath, 'utf8').trim()
+    if (currentDigest === expectedDigest) return
+  } else if (pathExists(destination)) {
+    throw new Error('desktop bundled plugins: existing pet Electron runtime is incomplete')
+  }
   const source = join(directory, plugin.name, 'electron')
   mkdirSync(home, { recursive: true })
   const temporary = `${destination}.${randomUUID()}.tmp`
+  const backup = hasExecutable ? `${destination}.old.${randomUUID()}` : undefined
   try {
     cpSync(source, temporary, { recursive: true })
     // Verify the copied tree. This also detects a source change during the copy,
     // while avoiding a second full hash pass over the packaged runtime first.
     verifyElectron(temporary, plugin.electronFiles)
-    renameSync(temporary, destination)
+    writeFileSync(join(temporary, '.electron-manifest-sha256'), `${expectedDigest}\n`, 'utf8')
+    if (backup !== undefined) renameSync(destination, backup)
+    try {
+      renameSync(temporary, destination)
+    } catch (error) {
+      if (backup !== undefined && !pathExists(destination) && pathExists(backup)) renameSync(backup, destination)
+      throw error
+    }
+    if (backup !== undefined) rmSync(backup, { recursive: true, force: true })
   } finally {
     rmSync(temporary, { recursive: true, force: true })
   }

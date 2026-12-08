@@ -153,6 +153,78 @@ function httpsOrigin(value, name) {
 }
 
 /**
+ * Check whether a hostname is an RFC1918 private IPv4 or loopback address (for intranet HTTP updates).
+ * @param {string} hostname - Parsed URL hostname.
+ * @returns {boolean} True when the host is a private IPv4 address.
+ */
+export function isPrivateIntranetHost(hostname) {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(hostname)
+  if (!match) return false
+  const octets = match.slice(1).map(Number)
+  if (octets.some(octet => octet < 0 || octet > 255)) return false
+  const [a, b] = octets
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+}
+
+/**
+ * Normalize an intranet update origin: allows HTTPS or private RFC1918 IPv4 HTTP without path/credentials.
+ * @param {string} value - Candidate origin.
+ * @param {string} name - Environment variable used in diagnostics.
+ * @returns {string} Normalized origin without a trailing slash.
+ */
+export function intranetUpdateOrigin(value, name) {
+  let parsed
+  try {
+    parsed = new URL(value)
+  }
+  catch {
+    throw new Error(`desktop auto-update: ${name} must be a valid HTTPS or private-network HTTP origin`)
+  }
+  const allowedProtocol = parsed.protocol === 'https:'
+    || (parsed.protocol === 'http:' && isPrivateIntranetHost(parsed.hostname))
+  if (!allowedProtocol
+    || parsed.username !== ''
+    || parsed.password !== ''
+    || parsed.pathname !== '/'
+    || parsed.search !== ''
+    || parsed.hash !== '') {
+    throw new Error(`desktop auto-update: ${name} must be an HTTPS or private RFC1918 HTTP origin without a path, credentials, query, or fragment`)
+  }
+  return parsed.origin
+}
+
+/**
+ * Resolve optional intranet custom update feed configuration when DSH_DESKTOP_UPDATE_ORIGIN is set.
+ * Returns undefined when no intranet update origin is configured.
+ * @param {NodeJS.ProcessEnv} env - Packaging environment.
+ * @param {NodeJS.Platform} platform - Target Node.js platform.
+ * @param {string} arch - Target Node.js architecture.
+ * @returns {{ environment: 'intranet', channel: 'nightly' | 'stable', target: 'mac-arm64' | 'mac-x64' | 'win-x64', origin: string, publicUrl: string, keyPrefix: string, binaryKeyPrefix: string } | undefined}
+ */
+export function resolveIntranetAutoUpdateConfig(env, platform, arch) {
+  const rawOrigin = env.DSH_DESKTOP_UPDATE_ORIGIN?.trim()
+  if (!rawOrigin) return undefined
+  const channel = resolveDesktopUpdateChannel({ DSH_DESKTOP_UPDATE_CHANNEL: env.DSH_DESKTOP_UPDATE_CHANNEL || 'stable' })
+  const target = resolveDesktopAutoUpdateTarget(platform, arch)
+  const origin = intranetUpdateOrigin(rawOrigin, 'DSH_DESKTOP_UPDATE_ORIGIN')
+  const rawPrefix = env.DSH_DESKTOP_UPDATE_PATH_PREFIX?.trim() || 'xiaoyou'
+  const pathPrefix = rawPrefix.replace(/^\/+|\/+$/gu, '')
+  if (!/^[a-z0-9][a-z0-9/_-]*$/iu.test(pathPrefix) || pathPrefix.split('/').some(part => !part || part === '.' || part === '..')) {
+    throw new Error('desktop auto-update: DSH_DESKTOP_UPDATE_PATH_PREFIX contains invalid path segments')
+  }
+  const keyPrefix = `${pathPrefix}/feeds/${target}`
+  return {
+    environment: 'intranet',
+    channel,
+    target,
+    origin,
+    keyPrefix,
+    binaryKeyPrefix: `${pathPrefix}/bin/${target}`,
+    publicUrl: `${origin}/${keyPrefix}/`,
+  }
+}
+
+/**
  * Resolve the public updater URL and object prefixes for one release target.
  * @param {NodeJS.ProcessEnv} env - Packaging or upload environment.
  * @param {NodeJS.Platform} platform - Target Node.js platform.

@@ -79,6 +79,45 @@ export function desktopUpdateMetadataFilename(
 ): string
 
 /**
+ * Check whether a hostname is an RFC1918 private IPv4 or loopback address (for intranet HTTP updates).
+ * @param hostname Parsed URL hostname.
+ * @returns True when the host is a private IPv4 address.
+ */
+export function isPrivateIntranetHost(hostname: string): boolean
+
+/**
+ * Normalize an intranet update origin: allows HTTPS or private RFC1918 IPv4 HTTP without path/credentials.
+ * @param value Candidate origin.
+ * @param name Environment variable used in diagnostics.
+ * @returns Normalized origin without a trailing slash.
+ */
+export function intranetUpdateOrigin(value: string, name: string): string
+
+/** Intranet self-hosted updater URL and object prefixes for one release target. */
+export interface IntranetAutoUpdateConfig {
+  readonly environment: 'intranet'
+  readonly channel: 'nightly' | 'stable'
+  readonly target: DesktopAutoUpdateTarget
+  readonly origin: string
+  readonly publicUrl: string
+  readonly keyPrefix: string
+  readonly binaryKeyPrefix: string
+}
+
+/**
+ * Resolve optional intranet custom update feed configuration when DSH_DESKTOP_UPDATE_ORIGIN is set.
+ * @param env Packaging environment.
+ * @param platform Target Node.js platform.
+ * @param arch Target Node.js architecture.
+ * @returns Resolved intranet updater configuration, or undefined when unconfigured.
+ */
+export function resolveIntranetAutoUpdateConfig(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  arch: string,
+): IntranetAutoUpdateConfig | undefined
+
+/**
  * Resolve the public updater URL and object prefixes for one release target.
  * @param env - Packaging or upload environment.
  * @param platform - Target Node.js platform.

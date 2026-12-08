@@ -264,6 +264,8 @@ function platformLoginUrl(authorizeUrl: string): string {
   return url.href
 }
 
+let mandatoryUpdateOverlayEnabled = false
+
 function createWindow(preload: string, show = false, primary = false, distributionMode: DistributionMode = 'standard'): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
@@ -290,7 +292,10 @@ function createWindow(preload: string, show = false, primary = false, distributi
     } : {}),
     webPreferences: {
       preload,
-      additionalArguments: [`--dsh-distribution-mode=${distributionMode}`],
+      additionalArguments: [
+        `--dsh-distribution-mode=${distributionMode}`,
+        ...(mandatoryUpdateOverlayEnabled ? ['--dsh-mandatory-update=1'] : []),
+      ],
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
@@ -399,6 +404,13 @@ async function main(): Promise<void> {
   }
   const distributionMode = resolveDistributionMode(modeInput)
   const intranet = distributionMode === 'intranet'
+  const updatesEnabled = !intranet
+    || (development ? process.env.DSH_DESKTOP_ALLOW_INTRANET_UPDATES === '1'
+      : 'dshUpdatesEnabled' in manifest && manifest.dshUpdatesEnabled === true)
+  const mandatoryEnabled = !intranet
+    || (development ? process.env.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG !== undefined
+      : 'dshMandatoryUpdatePolicy' in manifest && manifest.dshMandatoryUpdatePolicy !== undefined)
+  mandatoryUpdateOverlayEnabled = mandatoryEnabled
   const outlineLogin = intranet && (development ? process.env.DSH_DESKTOP_OUTLINE_LOGIN === '1'
     : 'dshOutlineAccountLogin' in manifest && manifest.dshOutlineAccountLogin === true) ? new DesktopOutlineLogin() : undefined
   const outlineLocked = (): boolean => outlineLogin?.workspaceUnlocked === false
@@ -798,7 +810,7 @@ async function main(): Promise<void> {
       }
       return true
     },
-    undefined, intranet ? () => false : undefined, undefined,
+    undefined, updatesEnabled ? undefined : () => false, undefined,
     (success, reason) => { void track('desktop_upgrade_download_result', { is_success: success, ...reason === undefined ? {} : { error_reason: reason } }) },
     updateChannel,
   )
@@ -813,7 +825,7 @@ async function main(): Promise<void> {
     return state
   }
 
-  const updateSchedule = new DesktopUpdateSchedule(updates, resolveDesktopUpdateScheduleConfig(intranet ? {} : process.env))
+  const updateSchedule = new DesktopUpdateSchedule(updates, resolveDesktopUpdateScheduleConfig(updatesEnabled ? process.env : {}))
 
   const downloadUpdate = async (version: string, revision = updates.revision): Promise<DesktopUpdateState> => {
     void track('desktop_upgrade_click', {})
@@ -1002,7 +1014,7 @@ async function main(): Promise<void> {
   })
   ipcMain.handle(DESKTOP_IPC.updatesStatus, (event) => {
     assertProductSender(event)
-    return updatePresentation(intranet ? { phase: 'idle' } : updates.state)
+    return updatePresentation(updatesEnabled ? updates.state : { phase: 'idle' })
   })
   ipcMain.handle(DESKTOP_IPC.deviceInfo, (event) => {
     assertProductSender(event)
@@ -1025,7 +1037,7 @@ async function main(): Promise<void> {
   })
   ipcMain.handle(DESKTOP_IPC.updatesOpen, async (event) => {
     assertProductSender(event)
-    if (intranet) return
+    if (!updatesEnabled) return
     await openUpdatePrompt()
   })
 
@@ -1211,9 +1223,9 @@ async function main(): Promise<void> {
   }
 
   const automaticCheck = (): void => {
-    if (intranet) return
-    if (!quitting) void mandatoryPolicy?.check('foreground-or-resume').catch((error: unknown) => { console.error(error) })
-    if (!quitting) void updateSchedule.check().catch((error: unknown) => { console.error(error) })
+    if (!updatesEnabled && !mandatoryEnabled) return
+    if (!quitting && mandatoryEnabled) void mandatoryPolicy?.check('foreground-or-resume').catch((error: unknown) => { console.error(error) })
+    if (!quitting && updatesEnabled) void updateSchedule.check().catch((error: unknown) => { console.error(error) })
   }
   powerMonitor.on('resume', automaticCheck)
   app.on('will-quit', () => {
@@ -1275,7 +1287,7 @@ async function main(): Promise<void> {
         click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
       : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
     { type: 'separator' },
-    ...intranet ? [] : [{ label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } }],
+    ...updatesEnabled ? [{ label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } }] : [],
     ...process.platform === 'darwin' || process.platform === 'win32'
       ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
     { type: 'separator' },
@@ -1676,10 +1688,10 @@ async function main(): Promise<void> {
 
   mainWindow = createMainWindow()
   const developmentPolicy = app.isPackaged ? undefined : process.env.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG
-  const policyInput: unknown = intranet ? undefined : app.isPackaged
+  const policyInput: unknown = !mandatoryEnabled ? undefined : app.isPackaged
     ? ('dshMandatoryUpdatePolicy' in manifest ? manifest.dshMandatoryUpdatePolicy : undefined)
     : developmentPolicy === undefined ? undefined : JSON.parse(developmentPolicy) as unknown
-  const policyConfig = resolveDesktopPolicyConfig(policyInput, !app.isPackaged)
+  const policyConfig = resolveDesktopPolicyConfig(policyInput, !app.isPackaged, intranet)
   if (policyConfig !== undefined) {
     if (policyConfig.authentication === 'feishu-test') {
       policyAuth = new DesktopPolicyTestAuth(policyConfig.origin, policyConfig.allowedAuthOrigins, locale,
