@@ -5,17 +5,21 @@ import type { OutlineSignInResult } from './welcome-api.ts'
 import { openWelcomeWindow } from './welcome-window.ts'
 
 export const outlineWorkspace = 'dsh-plugin-knowledge-base'
-export const localOutline = 'http://127.0.0.1:13000/'
-const startUrl = new URL('/auth/oidc', localOutline)
-const callbackUrl = new URL('/auth/oidc.callback', localOutline)
-const identityAuthorization = new URL('http://127.0.0.1:18080/realms/dsh-local/protocol/openid-connect/auth')
-const identitySubmission = new URL('/realms/dsh-local/login-actions/authenticate', identityAuthorization)
+const localOutline = 'http://127.0.0.1:13000/'
+const localIdentity = 'http://127.0.0.1:18080/'
 
-/** Match the fixed local services, including loopback aliases. */
-export function isLocalOutlineService(url: URL): boolean {
-  const hostname = url.hostname.toLowerCase().replace(/\.$/, '')
-  return ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
-    && (url.port === startUrl.port || url.port === identityAuthorization.port)
+function loginEndpoints(isolatedTest: boolean) {
+  const outline = isolatedTest ? 'https://127.0.0.1:13543/' : localOutline
+  const identity = isolatedTest ? 'https://localhost:18543/' : localIdentity
+  const realm = isolatedTest ? 'dsh-mw-poc' : 'dsh-local'
+  return {
+    outline,
+    blockedPorts: isolatedTest ? ['13000', '18080', '13543', '18543', '13530', '18580'] : ['13000', '18080'],
+    startUrl: new URL('/auth/oidc', outline),
+    callbackUrl: new URL('/auth/oidc.callback', outline),
+    identityAuthorization: new URL(`/realms/${realm}/protocol/openid-connect/auth`, identity),
+    identitySubmission: new URL(`/realms/${realm}/login-actions/authenticate`, identity),
+  }
 }
 
 function matches(value: string, endpoint: URL): boolean {
@@ -23,8 +27,8 @@ function matches(value: string, endpoint: URL): boolean {
   return url !== null && !url.username && !url.password && url.origin === endpoint.origin && url.pathname === endpoint.pathname
 }
 
-async function hasOutlineAccount(browserSession: Session, signal: AbortSignal): Promise<boolean> {
-  const response = await browserSession.fetch(new URL('/api/auth.info', localOutline).href, {
+async function hasOutlineAccount(browserSession: Session, outline: string, signal: AbortSignal): Promise<boolean> {
+  const response = await browserSession.fetch(new URL('/api/auth.info', outline).href, {
     method: 'POST', credentials: 'include', redirect: 'error', signal,
     headers: { 'content-type': 'application/json' }, body: '{}',
   })
@@ -33,8 +37,11 @@ async function hasOutlineAccount(browserSession: Session, signal: AbortSignal): 
   return typeof body.data?.user?.id === 'string' && typeof body.data.team?.id === 'string'
 }
 
-async function signIn(browserSession: Session, username: string, password: string, signal: AbortSignal): Promise<OutlineSignInResult> {
+async function signIn(
+  browserSession: Session, endpoints: ReturnType<typeof loginEndpoints>, username: string, password: string, signal: AbortSignal,
+): Promise<OutlineSignInResult> {
   signal.throwIfAborted()
+  const { outline, startUrl, callbackUrl, identityAuthorization, identitySubmission } = endpoints
   const auth = new BrowserWindow({
     show: false, skipTaskbar: true,
     webPreferences: {
@@ -79,7 +86,7 @@ async function signIn(browserSession: Session, username: string, password: strin
       extraHeaders: 'Content-Type: application/x-www-form-urlencoded\n',
       postData: [{ type: 'rawData', bytes: Buffer.from(data.toString()) }],
     })
-    if (returned && await hasOutlineAccount(browserSession, signal)) return 'signed-in'
+    if (returned && await hasOutlineAccount(browserSession, outline, signal)) return 'signed-in'
     if (matches(contents.getURL(), identitySubmission) || matches(contents.getURL(), identityAuthorization)) {
       const rejected: unknown = await contents.executeJavaScript('Boolean(document.querySelector(\'#kc-form-login input[aria-invalid="true"]\'))')
       if (rejected === true) return 'invalid-credentials'
@@ -93,13 +100,32 @@ async function signIn(browserSession: Session, username: string, password: strin
 
 /** Own the desktop authorization state and the native local account welcome. */
 export class DesktopOutlineLogin {
+  private readonly endpoints: ReturnType<typeof loginEndpoints>
   private loginWindow: BrowserWindow | undefined
   private opening: Promise<void> | undefined
   private access: 'locked' | 'guest' | 'account' = 'locked'
 
+  /** @param isolatedTest Use the M03 development fixture, never the packaged login. */
+  constructor(isolatedTest = false, private readonly localAccount?: {
+    origin: string
+    signIn(username: string, password: string, signal: AbortSignal): Promise<OutlineSignInResult>
+  }) { this.endpoints = loginEndpoints(isolatedTest) }
+
+  /** Address used by the knowledge-base workbench after sign-in. */
+  get outlineUrl(): string { return this.endpoints.outline }
   get workspaceUnlocked(): boolean { return this.access !== 'locked' }
   get knowledgeAllowed(): boolean { return this.access === 'account' }
   get window(): BrowserWindow | undefined { return this.loginWindow }
+
+  lock(): void { this.access = 'locked' }
+
+  /** Match the fixed local backends, including loopback aliases. */
+  isLocalService(url: URL): boolean {
+    const hostname = url.hostname.toLowerCase().replace(/\.$/, '')
+    return ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
+      && (this.endpoints.blockedPorts.includes(url.port)
+        || (this.localAccount !== undefined && url.port === new URL(this.localAccount.origin).port))
+  }
 
   async show(
     locale: DesktopLocale,
@@ -157,7 +183,9 @@ export class DesktopOutlineLogin {
         pending = true
         try {
           const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)])
-          const result = await signIn(workspaceSession(), username, password, signal)
+          const result = this.localAccount === undefined
+            ? await signIn(workspaceSession(), this.endpoints, username, password, signal)
+            : await this.localAccount.signIn(username, password, signal)
           if (result !== 'signed-in') return result
           signal.throwIfAborted()
           await enter('account')

@@ -67,7 +67,9 @@ import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
-import { DesktopOutlineLogin, isLocalOutlineService, localOutline, outlineWorkspace } from './outline-login.ts'
+import { DesktopOutlineLogin, outlineWorkspace } from './outline-login.ts'
+import { DesktopOutlineWorkspaceFixture, outlineWorkspacesPath } from './outline-workspace-fixture.ts'
+import { DesktopKnowledgeWorkbench, knowledgeWorkbenchPath } from './knowledge-workbench.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
@@ -76,6 +78,16 @@ import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 
 let focusPrimaryWindow = (): void => {}
+let pendingKnowledgeDocument: string | undefined
+let notifyKnowledgeLink = (): void => {}
+
+function acceptKnowledgeLink(url: string): boolean {
+  const document = /^dsh:\/\/knowledge\/document\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/iu.exec(url)?.[1]
+  if (!document) return false
+  pendingKnowledgeDocument = document.toLowerCase()
+  notifyKnowledgeLink()
+  return true
+}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
 let shuttingDown = false
 /**
@@ -411,12 +423,26 @@ async function main(): Promise<void> {
     || (development ? process.env.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG !== undefined
       : 'dshMandatoryUpdatePolicy' in manifest && manifest.dshMandatoryUpdatePolicy !== undefined)
   mandatoryUpdateOverlayEnabled = mandatoryEnabled
-  const outlineLogin = intranet && (development ? process.env.DSH_DESKTOP_OUTLINE_LOGIN === '1'
-    : 'dshOutlineAccountLogin' in manifest && manifest.dshOutlineAccountLogin === true) ? new DesktopOutlineLogin() : undefined
+  const outlineFixture = development && process.env.DSH_DESKTOP_OUTLINE_M03_FIXTURE === '1'
+  const workbenchOrigin = development && intranet ? process.env.DSH_DESKTOP_KNOWLEDGE_WORKBENCH_ORIGIN : undefined
+  const knowledgeWorkbench = workbenchOrigin === undefined ? undefined : new DesktopKnowledgeWorkbench(workbenchOrigin)
+  const localKnowledgePreview = intranet && !development && 'dshKnowledgeLocalPreview' in manifest && manifest.dshKnowledgeLocalPreview === true
+  let preview: ReturnType<typeof DesktopKnowledgeWorkbench.openInstalledPreview> | undefined
+  function startKnowledgePreview() {
+    preview ??= DesktopKnowledgeWorkbench.openInstalledPreview(join(process.resourcesPath, 'knowledge-preview')).then((ready) => {
+      ready.onExit(() => { preview = undefined })
+      return ready
+    }).catch((error: unknown) => { preview = undefined; throw error })
+    return preview
+  }
+  if (localKnowledgePreview) app.on('will-quit', () => { void preview?.then(ready => ready.stop()).catch(() => {}) })
+  const outlineLogin = intranet && (development ? knowledgeWorkbench !== undefined || process.env.DSH_DESKTOP_OUTLINE_LOGIN === '1'
+    : 'dshOutlineAccountLogin' in manifest && manifest.dshOutlineAccountLogin === true)
+    ? new DesktopOutlineLogin(outlineFixture, knowledgeWorkbench) : undefined
   const outlineLocked = (): boolean => outlineLogin?.workspaceUnlocked === false
   const knowledgeAllowed = (): boolean => outlineLogin?.knowledgeAllowed !== false
   const blockLocalOutline = (url: URL): boolean =>
-    !outlineLocked() && !knowledgeAllowed() && isLocalOutlineService(url)
+    !outlineLocked() && !knowledgeAllowed() && outlineLogin?.isLocalService(url) === true
   const primaryRuntime = development
     ? developmentPrimaryRuntime()
     : join(process.resourcesPath, 'runtime', 'primary-runtime')
@@ -535,6 +561,18 @@ async function main(): Promise<void> {
   let hostUrl: string | undefined
   let hostCookie: string | undefined
   const browserGuests = new DesktopBrowserGuests(() => hostUrl, blockLocalOutline)
+  const outlineWorkspaces = outlineFixture && outlineLogin !== undefined && knowledgeWorkbench === undefined
+    ? new DesktopOutlineWorkspaceFixture(outlineLogin.outlineUrl, () => browserGuests.workspaceSession(outlineWorkspace), async () => {
+      outlineLogin.lock()
+      enteredWorkspace = false
+      const previousWindow = mainWindow
+      previousWindow?.hide()
+      try { await browserGuests.clearWorkspace(outlineWorkspace) }
+      finally {
+        await showOutlineLogin()
+        if (outlineLogin.window !== undefined && mainWindow === previousWindow) previousWindow?.destroy()
+      }
+    }) : undefined
   let injections: readonly unknown[] = []
   let welcomeBackend: DesktopWelcomeBackend | undefined
   let reportedLaunch = false
@@ -861,10 +899,50 @@ async function main(): Promise<void> {
       if (url.pathname.startsWith('/api/knowledge-base/') && !knowledgeAllowed()) {
         return Promise.resolve(new Response(null, { status: 403, headers }))
       }
+      if (url.pathname === '/api/knowledge-base/desktop-link') {
+        if (request.method !== 'GET') return Promise.resolve(new Response(null, { status: 405, headers }))
+        const documentId = pendingKnowledgeDocument
+        pendingKnowledgeDocument = undefined
+        return Promise.resolve(Response.json({ documentId }, { headers }))
+      }
+      if (localKnowledgePreview) {
+        if (url.pathname === '/api/knowledge-base/config' && request.method === 'GET') {
+          return startKnowledgePreview().then(() =>
+            Response.json({ nativeWorkspaces: true, localWorkbench: true, localPreview: true }, { headers }))
+            .catch(() => Response.json({ error: '本机知识库服务暂不可用，请重试。' }, { status: 503, headers }))
+        }
+        if (url.pathname === knowledgeWorkbenchPath || url.pathname.startsWith(`${knowledgeWorkbenchPath}/`)) {
+          if (url.pathname === `${knowledgeWorkbenchPath}/end`) return Promise.resolve(new Response(null, { status: 405, headers }))
+          return startKnowledgePreview().then(ready => ready.workbench.handle(request, async () => {}))
+            .catch(() => new Response(null, { status: 503, headers }))
+        }
+      }
+      if (knowledgeWorkbench !== undefined) {
+        if (url.pathname === '/api/knowledge-base/config' && request.method === 'GET') {
+          return Promise.resolve(Response.json({ nativeWorkspaces: true, localWorkbench: true }, { headers }))
+        }
+        if (url.pathname === knowledgeWorkbenchPath || url.pathname.startsWith(`${knowledgeWorkbenchPath}/`)) {
+          return knowledgeWorkbench.handle(request, async () => {
+            outlineLogin?.lock()
+            enteredWorkspace = false
+            const previousWindow = mainWindow
+            previousWindow?.hide()
+            await showOutlineLogin()
+            if (outlineLogin?.window !== undefined && mainWindow === previousWindow) previousWindow?.destroy()
+          })
+        }
+      }
       // The desktop owns this endpoint when it owns the Outline account session.
       if (outlineLogin !== undefined && url.pathname === '/api/knowledge-base/config') {
         if (request.method !== 'GET') return Promise.resolve(new Response(null, { status: 405, headers }))
-        return Promise.resolve(Response.json({ url: localOutline }, { headers }))
+        return Promise.resolve(Response.json({
+          url: outlineLogin.outlineUrl,
+          ...(outlineWorkspaces === undefined ? {} : { nativeWorkspaces: true }),
+        }, { headers }))
+      }
+      if (outlineWorkspaces !== undefined
+        && (url.pathname === outlineWorkspacesPath || url.pathname.startsWith(`${outlineWorkspacesPath}/`))) {
+        return outlineWorkspaces.handle(request)
       }
       if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
         || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
@@ -1539,10 +1617,10 @@ async function main(): Promise<void> {
     })().finally(() => { openingWelcome = undefined })
     return openingWelcome
   }
-  const showOutlineLogin = (): void => {
+  const showOutlineLogin = (): Promise<void> | undefined => {
     if (outlineLogin === undefined || !outlineLocked() || isQuitting() || recovery.active) return
-    void outlineLogin.show(locale, () => browserGuests.workspaceSession(outlineWorkspace),
-      () => browserGuests.clearWorkspace(outlineWorkspace), async () => {
+    return outlineLogin.show(locale, () => browserGuests.workspaceSession(outlineWorkspace),
+      () => knowledgeWorkbench?.clear() ?? browserGuests.clearWorkspace(outlineWorkspace), async () => {
         if (startup !== undefined) await startup
         if (!enteredWorkspace && backend.state.phase === 'ready') await openInitialWindow()
         if (!enteredWorkspace) throw new Error('desktop Outline login: workspace is unavailable')
@@ -1583,11 +1661,13 @@ async function main(): Promise<void> {
     window.focus()
   }
 
+  notifyKnowledgeLink = () => {
+    focusPrimaryWindow()
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      void mainWindow.webContents.executeJavaScript("window.dispatchEvent(new Event('dsh:knowledge-document'))").catch(() => {})
+    }
+  }
   if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
-  app.on('open-url', (event, url) => {
-    event.preventDefault()
-    if (url === 'dsh://open' || url === 'dsh://open/') focusPrimaryWindow()
-  })
 
   app.on('activate', (_event, hasVisibleWindows) => {
     if (!hasVisibleWindows) focusPrimaryWindow()
@@ -1743,6 +1823,14 @@ async function main(): Promise<void> {
 }
 
 const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
+if (ownsDesktopInstance) {
+  process.argv.find(acceptKnowledgeLink)
+  app.on('second-instance', (_event, argv) => { argv.find(acceptKnowledgeLink) })
+  app.on('open-url', (event, url) => {
+    event.preventDefault()
+    if (!acceptKnowledgeLink(url) && (url === 'dsh://open' || url === 'dsh://open/')) focusPrimaryWindow()
+  })
+}
 
 if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error)
