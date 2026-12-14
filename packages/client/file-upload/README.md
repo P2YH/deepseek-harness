@@ -9,6 +9,8 @@ English | [中文](README.zh.md)
 
 ## Summary
 
+Before persistence, the local Windows Host checks only the original file name for restricted labels and requires a fresh affirmative desktop decision. Classification never reads file contents. Cancellation and audit failure prevent storage. A decision records a user declaration, not a certified classification.
+
 This package lets browser features store a `Blob`, exact bytes, or a `ReadableStream<Uint8Array>` for one Session and receive an opaque receipt for a later prompt. Served pages send Blob and stream bodies without aggregating their bytes on the page thread; pages whose Host runs in another execution context supply a Fetch-shaped carrier before Cordis boots. Callers can observe consumed bytes and cancel an active operation. A stream body is consumed once and transfers ownership when it crosses a Worker boundary. An image upload stages a normalized prompt image that a later prompt cites by receipt.
 
 ## Table of Contents

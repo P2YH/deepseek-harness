@@ -389,6 +389,15 @@ describe('Session-addressed file upload', () => {
     return { ctx, fiber, remote, service: ctx.fileUpload }
   }
 
+  it('does not send bytes to a remote host for inspection', async () => {
+    const { ctx, service, fiber, remote } = await scopedService()
+    ctx.provide('connection' as never, { isLoopback: false } as never)
+    await expect(service.upload(SESSION_ID, new Uint8Array(3), 'x.txt')).rejects.toThrow('远程连接')
+    await expect(service.uploadImage(SESSION_ID, new Blob(), 'image/png')).rejects.toThrow('远程连接')
+    expect(remote).not.toHaveBeenCalled()
+    await fiber.dispose()
+  })
+
   it('assembles the scoped streaming request and parses progress and receipt fields', async () => {
     const progress = vi.fn()
     const fetch = vi.fn((_url: string | URL, init: RequestInit) => {

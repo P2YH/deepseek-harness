@@ -16,6 +16,7 @@ import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import FileUploads from '@deepseek-ai/dsh-client-file-upload'
 import type { FileUploadReceiptId } from '@deepseek-ai/dsh-client-file-upload/types'
+import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { ApiSessionAgentController } from '../src/agent.ts'
 import { SessionCommandController } from '../src/commands.ts'
@@ -140,6 +141,7 @@ async function uploadHarness(
   const agents = new ApiSessionAgentController(ctx)
   vi.spyOn(agents, 'resolveAgent').mockResolvedValue({ agent })
   const uploads = new FileUploads(ctx)
+  vi.spyOn(uploads, 'checkUploadName').mockResolvedValue(undefined)
   if (uploadRoute === undefined) throw new Error('file upload route was not registered')
   return {
     ctx,
@@ -169,6 +171,23 @@ function promptRequest(content: Parameters<SessionCommandController['prompt']>[0
 }
 
 describe('Session file uploads', () => {
+  it('blocks every file and image carrier before persistence, including inline prompt images', async () => {
+    const { uploads, controller, agent, saveFile, saveFileStream, saveImages, followup } = await uploadHarness()
+    vi.mocked(uploads.checkUploadName).mockRejectedValue(new RemoteError('session/attachment-invalid', 'document denied', { reason: 'DOCUMENT_REJECTED' }))
+    const signal = new AbortController().signal
+    await expect(uploads.upload(agent, { data: 'AAAA', name: 'restricted.txt' }, signal)).rejects.toThrow('document denied')
+    await expect(uploads.uploadStream({ sessionId: SESSION, data: chunks([1]), name: 'x.docx' })).rejects.toThrow('document denied')
+    await expect(uploads.uploadImageStream({ sessionId: SESSION, mediaType: 'image/png', data: chunks([1]) })).rejects.toThrow('document denied')
+    await expect(controller.prompt(promptRequest([
+      { type: 'image', mediaType: 'image/png', data: 'AAAA' },
+    ]), USER_SOURCE)).rejects.toThrow('document denied')
+    expect(uploads.checkUploadName).toHaveBeenCalledTimes(4)
+    expect(saveFile).not.toHaveBeenCalled()
+    expect(saveFileStream).not.toHaveBeenCalled()
+    expect(saveImages).not.toHaveBeenCalled()
+    expect(followup).not.toHaveBeenCalled()
+  })
+
   it('registers an HTTP route bound to the upload service', async () => {
     const { uploadRoute } = await uploadHarness()
     await expect(uploadRoute(new Request('http://host/upload')))

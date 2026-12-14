@@ -9,6 +9,7 @@ import type { CommandFileReceiptResolver } from '@deepseek-ai/dsh-commands'
 import type { Session, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import { Remote, RemoteError, remoteErrorOf, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { handleFileUploadHttp } from './http-route.ts'
+import { DocumentCheck } from './classification.ts'
 import { FILE_UPLOAD_PATH } from './protocol.ts'
 import type {
   EncodedFileUploadRequest, FileUploadReceiptId, FileUploadValue, ImageUploadValue, StagedAttachment,
@@ -59,6 +60,7 @@ export class FileUploads extends TypertRemoteService {
   static inject = ['agents', 'attachments', 'commands', 'connection']
 
   private readonly stagedFiles = new WeakMap<Session, Map<FileUploadReceiptId, StagedFileUpload>>()
+  private readonly documents = new DocumentCheck()
   // Inside a method called through `ctx.fileUploads`, Cordis returns a new proxy
   // for every function-valued property read from `this`, so `===` against the
   // registered resolver would always be false; a plain object is returned as is.
@@ -103,6 +105,23 @@ export class FileUploads extends TypertRemoteService {
   }
 
   /**
+   * Require a local decision on the original name only. Never exposed as an RPC.
+   * @param name - Original display name.
+   * @param destination - Host-controlled operation label.
+   * @param signal - Request lifetime.
+   * @returns Completion only after the name passes inspection and the user confirms.
+   */
+  async checkUploadName(name: string, destination: string, signal?: AbortSignal): Promise<void> {
+    try {
+      await this.documents.require(name, destination, signal)
+    } catch (error) {
+      signal?.throwIfAborted()
+      throw new RemoteError('session/attachment-invalid' as never,
+        error instanceof Error ? error.message : '文档密级校验失败，已阻止上传。', { reason: 'DOCUMENT_REJECTED' } as never)
+    }
+  }
+
+  /**
    * Persist one encoded upload and stage it under the Agent receiver selected by Typert.
    * @param agent - receiving Agent resolved from the Remote Agent scope.
    * @param request - canonical base64 bytes and optional display name.
@@ -112,15 +131,16 @@ export class FileUploads extends TypertRemoteService {
   @Remote('upload')
   async upload(agent: Agent, request: EncodedFileUploadRequest, signal: AbortSignal): Promise<FileUploadValue> {
     signal.throwIfAborted()
-    const file = await this.store(agent, async () => this.ctx.attachments.admitEncodedFile({
-      data: request.data,
-      ...(request.name === undefined ? {} : { name: request.name }),
-    }))
+    const { name, data } = request
+    const file = await this.store(agent, async () => {
+      await this.checkUploadName(name ?? '', '会话附件', signal)
+      return this.ctx.attachments.admitEncodedFile({ data, ...(name === undefined ? {} : { name }) })
+    })
     return { receiptId: this.stage(agent, { type: 'file', attachment: file }), file }
   }
 
   /**
-   * Persist raw chunks for one Session without aggregating the upload.
+   * Check the name before passing the original stream to the durable store.
    * @param request - Session identity, ordered bytes, cancellation, and optional display name.
    * @returns the staged receipt and durable file reference.
    */
@@ -131,11 +151,15 @@ export class FileUploads extends TypertRemoteService {
     readonly name?: string
   }): Promise<FileUploadValue> {
     const agent = await this.resolveAgent(request.sessionId)
-    const file = await this.store(agent, async () => this.ctx.attachments.saveFileStream({
-      data: request.data,
-      ...(request.signal === undefined ? {} : { signal: request.signal }),
-      ...(request.name === undefined ? {} : { name: request.name }),
-    }))
+    const { data, name, signal } = request
+    const file = await this.store(agent, async () => {
+      await this.checkUploadName(name ?? '', '会话附件', signal)
+      return this.ctx.attachments.saveFileStream({
+        data,
+        ...(signal === undefined ? {} : { signal }),
+        ...(name === undefined ? {} : { name }),
+      })
+    })
     return { receiptId: this.stage(agent, { type: 'file', attachment: file }), file }
   }
 
@@ -169,6 +193,7 @@ export class FileUploads extends TypertRemoteService {
       )
     }
     const staged = await this.store(agent, async () => {
+      await this.checkUploadName(request.name || '粘贴的图片', '会话图片', request.signal)
       // One image must also fit a whole message; stop at the smaller bound, as read-image does.
       const data = await readAtMost(request.data, Math.min(limits.maxImageBytes, limits.maxMessageImageBytes), request.signal)
       // readAtMost checks cancellation per chunk; an abort after the last chunk still stops here.

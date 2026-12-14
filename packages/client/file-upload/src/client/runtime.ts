@@ -160,6 +160,11 @@ interface FileUploadTransport {
   post(request: FileUploadRequest): Promise<FileUploadResponse>
 }
 
+function requireLocalHost(ctx: Context): void {
+  const connection = ctx.get('connection' as never) as { isLoopback: boolean } | undefined
+  if (connection?.isLoopback === false) throw new Error('远程连接无法在本机校验文档密级，已阻止上传。')
+}
+
 /** Cordis service that owns one background carrier per upload operation. */
 export class FileUploadRuntime extends Service implements FileUploadService {
   private readonly transport: FileUploadTransport
@@ -196,6 +201,7 @@ export class FileUploadRuntime extends Service implements FileUploadService {
     signal?: AbortSignal,
     onProgress?: (progress: { readonly loaded: number; readonly total?: number }) => void,
   ): Promise<RemoteResult<FileUploadValue>> {
+    requireLocalHost(this.ctx)
     if (!(data instanceof Uint8Array)) {
       const query = new URLSearchParams({ sessionId })
       if (name !== undefined) query.set('name', name)
@@ -229,6 +235,7 @@ export class FileUploadRuntime extends Service implements FileUploadService {
     signal?: AbortSignal,
     onProgress?: (progress: { readonly loaded: number; readonly total?: number }) => void,
   ): Promise<RemoteResult<ImageUploadValue>> {
+    requireLocalHost(this.ctx)
     const query = new URLSearchParams({ sessionId, mediaType })
     if (name !== undefined) query.set('name', name)
     return parseUploadResult(await this.postRaw(query, data, signal, onProgress), imageUploadValue)

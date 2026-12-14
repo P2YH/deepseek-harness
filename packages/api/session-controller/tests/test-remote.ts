@@ -289,6 +289,7 @@ async function installControllers(
   }
   if (ctx.get('fileUploads') === undefined) {
     ctx.provide('fileUploads', {
+      checkUploadName: async () => {},
       registerAgentResolver: () => () => {},
       resolve: () => undefined,
       bindPrompt: () => ({ commit: () => {}, [Symbol.dispose]: () => {} }),

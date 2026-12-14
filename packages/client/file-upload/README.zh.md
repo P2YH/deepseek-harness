@@ -9,6 +9,8 @@ kind: "package-reference"
 
 ## 概述
 
+Windows 本机 Host 在保存前仅检查文件名中的受限标识，不读取文件内容进行密级判断。用户须在桌面窗口逐份主动确认非密。取消或审计失败时不保存。用户声明不等于定密认证。
+
 本包让浏览器功能为一个 Session 存储 `Blob`、精确字节或 `ReadableStream<Uint8Array>`，并取得供后续 prompt 使用的不透明凭证。普通服务页面发送 Blob 和 stream 请求体时，不会在页面线程聚合全部字节；Host 位于其他执行上下文中的页面会在 Cordis 启动前提供 Fetch 形式的载体。调用方可以观察已消费字节并取消活动操作。stream 请求体只能消费一次，跨 Worker 边界时会转移所有权。图片上传会暂存一张规整后的 prompt 图片，供后续 prompt 凭证引用。
 
 ## 目录

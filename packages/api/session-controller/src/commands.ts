@@ -384,6 +384,11 @@ export class SessionCommandController {
             )
           }
         }
+        for (const part of admission.content) {
+          if (part.type === 'image' && 'data' in part) {
+            await this.ctx.fileUploads.checkUploadName(part.name || '粘贴的图片', '会话图片')
+          }
+        }
         const content = await this.ctx.attachments.admitPromptContent(admission.content)
         if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
         const message: UserMessage = createUserMessage({ content, source })
