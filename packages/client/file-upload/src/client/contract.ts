@@ -14,6 +14,18 @@ export interface FileUploadProgress {
 
 /** Browser upload service addressed by one Session identity. */
 export interface FileUploadService {
+  /** Confirm a batch before any draft or preview is created.
+   * @param sessionId - Receiving Session.
+   * @param files - Original files from a single user gesture.
+   * @returns Only approved File objects.
+   */
+  select(sessionId: SessionId, files: readonly File[]): Promise<readonly File[]>
+  /**
+   * Look up an upload ticket without prompting again.
+   * @param file - Previously selected file.
+   * @returns The selection ticket, or undefined for an unconfirmed file.
+   */
+  selectionId(file: File): string | undefined
   /**
    * Store one file for a Session. Blob and stream bodies use
    * the background carrier; exact bytes use Remote.
@@ -22,6 +34,7 @@ export interface FileUploadService {
    * @param name - optional display name.
    * @param signal - optional cancellation for the active upload.
    * @param onProgress - optional byte-progress observer for background bodies.
+   * @param selectionId - ticket when converting a selected file to bytes or a stream.
    * @returns the staged receipt and durable file reference, or a business error.
    */
   upload(
@@ -30,6 +43,7 @@ export interface FileUploadService {
     name?: string,
     signal?: AbortSignal,
     onProgress?: (progress: FileUploadProgress) => void,
+    selectionId?: string,
   ): Promise<RemoteResult<FileUploadValue>>
   /**
    * Store one prompt image for a Session through the background carrier. The

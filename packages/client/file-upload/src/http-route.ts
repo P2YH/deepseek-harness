@@ -36,6 +36,7 @@ export async function handleFileUploadHttp(service: FileUploads, request: Reques
   const name = url.searchParams.get('name') ?? undefined
   const imageMediaType = url.searchParams.get('mediaType') ?? undefined
   const upload = {
+    selectionId: request.headers.get('x-dsh-selection') ?? '',
     sessionId: brandString<SessionId>(sessionId),
     data: requestBodyChunks(request.body),
     signal: request.signal,

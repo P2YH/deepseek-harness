@@ -168,11 +168,37 @@ function requireLocalHost(ctx: Context): void {
 /** Cordis service that owns one background carrier per upload operation. */
 export class FileUploadRuntime extends Service implements FileUploadService {
   private readonly transport: FileUploadTransport
+  private readonly confirmFetch: FileUploadFetch
+  private readonly selections = new WeakMap<Blob, string>()
+
+  async select(sessionId: SessionId, files: readonly File[]): Promise<readonly File[]> {
+    requireLocalHost(this.ctx)
+    if (!files.length) return []
+    const response = await this.confirmFetch('api/session/confirmUploadNames', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId, names: files.map(file => file.name || '粘贴的图片') }),
+    })
+    const result = await response.json() as { tickets?: (string | null)[]; error?: string }
+    if (!response.ok || !Array.isArray(result.tickets) || result.tickets.length !== files.length) {
+      throw new Error(result.error ?? '无法确认文档密级，请重新选择。')
+    }
+    return files.filter((file, index) => {
+      const id = result.tickets?.[index]
+      if (typeof id !== 'string' || !id) return false
+      this.selections.set(file, id)
+      return true
+    })
+  }
+
+  selectionId(file: File): string | undefined {
+    return this.selections.get(file)
+  }
 
   /** @param ctx - providing Client context. */
   constructor(ctx: Context) {
     super(ctx, 'fileUpload')
     const hook = (globalThis as ClientFileUploadGlobal).__DSH_FILE_UPLOAD__
+    this.confirmFetch = hook?.fetch ?? ((url, init) => fetch(url, init))
     this.transport = hook === undefined ? workerTransport() : customTransport(hook.fetch)
   }
 
@@ -192,6 +218,7 @@ export class FileUploadRuntime extends Service implements FileUploadService {
    * @param name - optional display name.
    * @param signal - optional cancellation for the active upload.
    * @param onProgress - optional byte-progress observer for background bodies.
+   * @param selectionId - original ticket when converting a selected file to bytes or a stream.
    * @returns the staged receipt and durable file reference, or a business error.
    */
   async upload(
@@ -200,17 +227,19 @@ export class FileUploadRuntime extends Service implements FileUploadService {
     name?: string,
     signal?: AbortSignal,
     onProgress?: (progress: { readonly loaded: number; readonly total?: number }) => void,
+    selectionId?: string,
   ): Promise<RemoteResult<FileUploadValue>> {
     requireLocalHost(this.ctx)
     if (!(data instanceof Uint8Array)) {
       const query = new URLSearchParams({ sessionId })
       if (name !== undefined) query.set('name', name)
-      return parseUploadResult(await this.postRaw(query, data, signal, onProgress), fileUploadValue)
+      return parseUploadResult(await this.postRaw(query, data, signal, onProgress, selectionId), fileUploadValue)
     }
     return (this.ctx as FileUploadRemoteContext).remote.fileUploads.upload(
       sessionId,
       {
         data: bytesToBase64(data),
+        ...(selectionId === undefined ? {} : { selectionId }),
         ...(name === undefined ? {} : { name }),
       },
       signal,
@@ -247,11 +276,13 @@ export class FileUploadRuntime extends Service implements FileUploadService {
     body: FileUploadBody,
     signal: AbortSignal | undefined,
     onProgress: ((progress: { readonly loaded: number; readonly total?: number }) => void) | undefined,
+    selectionId?: string,
   ): Promise<string> {
+    const selection = selectionId ?? (body instanceof Blob ? this.selections.get(body) : undefined)
     const response = await this.post({
       path: `${FILE_UPLOAD_ROUTE}?${query.toString()}`,
       body,
-      headers: { 'content-type': 'application/octet-stream' },
+      headers: { 'content-type': 'application/octet-stream', ...(selection ? { 'x-dsh-selection': selection } : {}) },
       ...(signal === undefined ? {} : { signal }),
       ...(onProgress === undefined ? {} : { onProgress }),
     })

@@ -101,6 +101,7 @@ export type PromptContentPart =
   | { readonly type: 'text'; readonly text: string }
   | {
     readonly type: 'image'
+    readonly selectionId?: string
     readonly mediaType: ImageMediaType
     readonly data: string
     readonly name?: string

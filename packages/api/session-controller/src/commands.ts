@@ -384,9 +384,9 @@ export class SessionCommandController {
             )
           }
         }
-        for (const part of admission.content) {
-          if (part.type === 'image' && 'data' in part) {
-            await this.ctx.fileUploads.checkUploadName(part.name || '粘贴的图片', '会话图片')
+        for (const part of request.content) {
+          if (part.type === 'image') {
+            this.ctx.fileUploads.consumeUploadName(part.name || '粘贴的图片', 'chat:' + agent.id, part.selectionId)
           }
         }
         const content = await this.ctx.attachments.admitPromptContent(admission.content)

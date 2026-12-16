@@ -5,6 +5,7 @@ import type { Branded } from '@deepseek-ai/dsh-brand'
 
 /** Canonical encoded upload accepted by the Remote fallback. */
 export interface EncodedFileUploadRequest {
+  readonly selectionId?: string
   /** Canonical base64 encoding of the exact file bytes. */
   readonly data: string
   /** Optional display name; the Host sanitizes it into the stored leaf name. */

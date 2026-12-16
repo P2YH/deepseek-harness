@@ -269,7 +269,13 @@ export const InputBar = memo(function InputBar({
           return t('image.totalTooLarge', { size: imageSizeText(imageLimits.maxMessageImageBytes) })
         }
       }
-      return addFiles(files, directories)
+      const result = addFiles(files, directories)
+      if (result instanceof Promise) {
+        void result.then((message) => { if (message !== null) showToast(message) },
+          (error: unknown) => showToast(error instanceof Error ? error.message : String(error)))
+        return null
+      }
+      return result
     })()
     if (rejected !== null) showToast(rejected)
   }, [uploadDenied, locked, machineBusy, subagent, continuable, addFiles, attachments, imageLimits, showToast, t])

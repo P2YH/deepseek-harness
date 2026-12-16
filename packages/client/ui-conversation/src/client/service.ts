@@ -614,7 +614,9 @@ export class ConversationController extends Service implements IConversation {
 
   /** Canonical base64 wire form of one browser image file. */
   private async encodeImage(file: File): Promise<Omit<Extract<SubmitAttachment, { type: 'image' }>, 'type'>> {
+    const selectionId = this.ctx.fileUpload.selectionId?.(file)
     return {
+      ...(selectionId ? { selectionId } : {}),
       mediaType: imageMediaType(file.type),
       data: await base64ImageOf(file),
       ...(file.name === '' ? {} : { name: file.name }),

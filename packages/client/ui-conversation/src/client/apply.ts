@@ -508,8 +508,12 @@ export function apply(ctx: Context, config: Config = Config({})): void {
       return {
         registerFileIntake: fileIntake,
         keyboard: shell,
-        addFiles: (files, directories = new Set()) => {
-          if (sessions.binding(sessionId) === undefined) return t('file.sessionUnavailable')
+        addFiles: async (picked, directories = new Set()) => {
+          const binding = sessions.binding(sessionId)
+          if (binding === undefined) return t('file.sessionUnavailable')
+          const selected = await ctx.fileUpload.select(sessionId, picked.filter(file => !directories.has(file)))
+          if (sessions.binding(sessionId) !== binding) return t('file.sessionUnavailable')
+          const files = picked.filter(file => directories.has(file) || selected.includes(file))
           const { phase } = shell.snapshot
           if (phase === 'adjudicating' || phase === 'submitting' || phase === 'sending') {
             return t('attachment.dropBlocked')

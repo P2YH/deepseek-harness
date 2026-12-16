@@ -9,8 +9,6 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Before persistence, the local Windows Host checks only the original file name for restricted labels and requires a fresh affirmative desktop decision. Classification never reads file contents. Cancellation and audit failure prevent storage. A decision records a user declaration, not a certified classification.
-
 This package lets browser features store a `Blob`, exact bytes, or a `ReadableStream<Uint8Array>` for one Session and receive an opaque receipt for a later prompt. Served pages send Blob and stream bodies without aggregating their bytes on the page thread; pages whose Host runs in another execution context supply a Fetch-shaped carrier before Cordis boots. Callers can observe consumed bytes and cancel an active operation. A stream body is consumed once and transfers ownership when it crosses a Worker boundary. An image upload stages a normalized prompt image that a later prompt cites by receipt.
 
 ## Table of Contents
@@ -26,6 +24,10 @@ This package lets browser features store a `Blob`, exact bytes, or a `ReadableSt
 
 <a id="use-this-package"></a>
 ## Use this package
+
+On pick, drop, or paste, the local Windows Host checks only original names. Each batch gets a single desktop dialog with unchecked boxes and disabled restricted rows. Only explicitly approved files enter the draft. Cancellation or audit failure adds nothing. Classification never reads file contents. A decision records a user declaration, not a certified classification.
+
+Call `select` before uploading the returned File objects. Single-use tickets bind a name to a Session or operation and expire after one hour. Pass the original file's `selectionId` when converting to bytes or a stream. Submission never reopens the dialog: reselect files whose tickets expired before admission. Only Host plugins may use `uploadStoredStream` to restage previously admitted originals after digest verification.
 
 Mount the package before a consumer that injects `fileUpload`, then call `ctx.fileUpload.upload(sessionId, body, name, signal, onProgress)`, or `ctx.fileUpload.uploadImage(sessionId, blob, mediaType, name, signal, onProgress)` for a prompt image. The Session identity addresses both the raw route and generated Remote fallback; callers do not assemble either request.
 

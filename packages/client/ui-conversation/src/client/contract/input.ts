@@ -19,6 +19,7 @@ import type { InputSubmitMode, MessageSubmission } from './composer-submission.t
 export type SubmitAttachment =
   | {
     readonly type: 'image'
+    readonly selectionId?: string
     readonly mediaType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
     readonly data: string
     readonly name?: string

@@ -88,6 +88,19 @@ export class FileUploads extends TypertRemoteService {
       'file-upload: streaming route',
     )
     ctx.on('session/event', (session, event) => { this.observeSessionEvent(session, event) })
+    ctx.effect(() => ctx.connection.fetch.register({
+      path: '/api/session/confirmUploadNames', methods: ['POST'], requestBody: 'buffered',
+      fetch: async (request) => {
+        const input = await request.json().catch(() => null) as { sessionId?: string; names?: string[] } | null
+        if (!input?.sessionId || typeof input.sessionId !== 'string' || !Array.isArray(input.names)) return new Response(null, { status: 400 })
+        try {
+          const tickets = await this.confirmUploadNames(input.names, '会话附件', 'chat:' + input.sessionId, request.signal)
+          return Response.json({ tickets }, { headers: { 'cache-control': 'no-store' } })
+        } catch (error) {
+          return Response.json({ error: error instanceof Error ? error.message : '确认失败' }, { status: 422 })
+        }
+      },
+    }), 'file-upload: picker confirmation')
     ctx.on('session/disposed', (session) => { this.stagedFiles.delete(session) })
   }
 
@@ -101,6 +114,31 @@ export class FileUploads extends TypertRemoteService {
     this.agentResolution.resolver = resolve
     return () => {
       if (this.agentResolution.resolver === resolve) this.agentResolution.resolver = undefined
+    }
+  }
+
+  /** Confirm a batch before reading it.
+   * @param names - Original display names.
+   * @param destination - Operation label controlled by the plugin.
+   * @param scope - Session or workspace and operation.
+   * @param signal - Picker lifetime.
+   * @returns Tickets indexed by the original selection, with null for skipped files.
+   */
+  confirmUploadNames(names: readonly string[], destination: string, scope: string, signal?: AbortSignal): Promise<(string | null)[]> {
+    return this.documents.select(names, destination, scope, signal)
+  }
+
+  /** Redeem a selection without opening a dialog.
+   * @param name - Original name.
+   * @param scope - Receiving operation and workspace.
+   * @param ticket - Selection receipt.
+   */
+  consumeUploadName(name: string, scope: string, ticket: unknown): void {
+    try {
+      this.documents.consume(name, scope, ticket)
+    } catch (error) {
+      throw new RemoteError('session/attachment-invalid' as never,
+        error instanceof Error ? error.message : '请重新选择文件。', { reason: 'DOCUMENT_REJECTED' } as never)
     }
   }
 
@@ -133,7 +171,7 @@ export class FileUploads extends TypertRemoteService {
     signal.throwIfAborted()
     const { name, data } = request
     const file = await this.store(agent, async () => {
-      await this.checkUploadName(name ?? '', '会话附件', signal)
+      this.consumeUploadName(name ?? '', 'chat:' + agent.id, request.selectionId)
       return this.ctx.attachments.admitEncodedFile({ data, ...(name === undefined ? {} : { name }) })
     })
     return { receiptId: this.stage(agent, { type: 'file', attachment: file }), file }
@@ -145,15 +183,39 @@ export class FileUploads extends TypertRemoteService {
    * @returns the staged receipt and durable file reference.
    */
   async uploadStream(request: {
+    readonly selectionId?: string
     readonly sessionId: SessionId
     readonly data: AsyncIterable<Uint8Array>
     readonly signal?: AbortSignal
     readonly name?: string
   }): Promise<FileUploadValue> {
+    return this.stageStream(request, () => this.consumeUploadName(request.name ?? '', 'chat:' + request.sessionId, request.selectionId))
+  }
+
+  /** Restage an immutable original already admitted by a Host plugin after digest verification.
+   * @param request - Host-only snapshot; never accepted by HTTP or RPC.
+   * @returns Receipt for the receiving ordinary Session.
+   */
+  async uploadStoredStream(request: {
+    readonly sessionId: SessionId
+    readonly data: AsyncIterable<Uint8Array>
+    readonly signal?: AbortSignal
+    readonly name: string
+  }): Promise<FileUploadValue> {
+    return this.stageStream(request)
+  }
+
+  private async stageStream(request: {
+    readonly sessionId: SessionId
+    readonly data: AsyncIterable<Uint8Array>
+    readonly signal?: AbortSignal
+    readonly name?: string
+  }, admit?: () => void): Promise<FileUploadValue> {
     const agent = await this.resolveAgent(request.sessionId)
     const { data, name, signal } = request
     const file = await this.store(agent, async () => {
-      await this.checkUploadName(name ?? '', '会话附件', signal)
+      signal?.throwIfAborted()
+      admit?.()
       return this.ctx.attachments.saveFileStream({
         data,
         ...(signal === undefined ? {} : { signal }),
@@ -176,6 +238,7 @@ export class FileUploads extends TypertRemoteService {
    * @returns the staged receipt and durable normalized image reference.
    */
   async uploadImageStream(request: {
+    readonly selectionId?: string
     readonly sessionId: SessionId
     readonly data: AsyncIterable<Uint8Array>
     readonly mediaType: string
@@ -193,7 +256,8 @@ export class FileUploads extends TypertRemoteService {
       )
     }
     const staged = await this.store(agent, async () => {
-      await this.checkUploadName(request.name || '粘贴的图片', '会话图片', request.signal)
+      request.signal?.throwIfAborted()
+      this.consumeUploadName(request.name || '粘贴的图片', 'chat:' + request.sessionId, request.selectionId)
       // One image must also fit a whole message; stop at the smaller bound, as read-image does.
       const data = await readAtMost(request.data, Math.min(limits.maxImageBytes, limits.maxMessageImageBytes), request.signal)
       // readAtMost checks cancellation per chunk; an abort after the last chunk still stops here.

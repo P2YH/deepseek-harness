@@ -9,8 +9,6 @@ kind: "package-reference"
 
 ## 概述
 
-Windows 本机 Host 在保存前仅检查文件名中的受限标识，不读取文件内容进行密级判断。用户须在桌面窗口逐份主动确认非密。取消或审计失败时不保存。用户声明不等于定密认证。
-
 本包让浏览器功能为一个 Session 存储 `Blob`、精确字节或 `ReadableStream<Uint8Array>`，并取得供后续 prompt 使用的不透明凭证。普通服务页面发送 Blob 和 stream 请求体时，不会在页面线程聚合全部字节；Host 位于其他执行上下文中的页面会在 Cordis 启动前提供 Fetch 形式的载体。调用方可以观察已消费字节并取消活动操作。stream 请求体只能消费一次，跨 Worker 边界时会转移所有权。图片上传会暂存一张规整后的 prompt 图片，供后续 prompt 凭证引用。
 
 ## 目录
@@ -26,6 +24,10 @@ Windows 本机 Host 在保存前仅检查文件名中的受限标识，不读取
 
 <a id="use-this-package"></a>
 ## 使用本包
+
+选取、拖放或粘贴文件后，Windows 本机 Host 只检查原始文件名，不读取文件内容进行密级判断。每批一个桌面窗口，逐份勾选“确认非密”，默认不勾选，受限文件不可选。仅已勾选项进入草稿；取消或审计失败时不添加。用户声明不等于定密认证。
+
+客户端先调用 `select`，再上传返回的原始 File。Host 签发的凭证绑定文件名和会话或业务范围，1 小时内有效，接收时核销一次。转换成字节或流时须传递原文件的 `selectionId`。发送和执行时不会补弹确认框；未入库的凭证失效后须重新选择。仅 Host 插件可用 `uploadStoredStream` 转交已接收且校验过摘要的原件。
 
 在注入 `fileUpload` 的消费方之前挂载本包，再调用 `ctx.fileUpload.upload(sessionId, body, name, signal, onProgress)`；prompt 图片则调用 `ctx.fileUpload.uploadImage(sessionId, blob, mediaType, name, signal, onProgress)`。Session 标识同时用于寻址原始路由和生成的 Remote 兜底；调用方不组装这两种请求。
 

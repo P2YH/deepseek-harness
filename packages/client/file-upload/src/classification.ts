@@ -13,7 +13,7 @@ const messages = {
 } as const
 
 type Outcome = keyof typeof messages | 'approved'
-type Choice = 'yes' | 'no' | 'unknown' | 'cancel'
+type Choice = 'yes' | 'cancel'
 interface Audit {
   id: string
   time: string
@@ -37,50 +37,94 @@ function restricted(value: string): boolean {
     || /(?:^|[\s【[(（:：_-])内[\s._-]*部(?:$|[\s】\])）._-])/u.test(text)
 }
 
-/** Check just the original name, then require an independent local decision per upload. */
+/** A decision belongs to one selection, not to all files with the same name. */
 export class DocumentCheck {
   private pending: Promise<void> = Promise.resolve()
+  private readonly tickets = new Map<string, { name: string; scope: string; expires: number }>()
 
   /** @param services - Local confirmation and audit implementations. */
   constructor(private readonly services = { confirmDocument, audit }) {}
 
   /**
-   * Serialize prompts so simultaneous uploads cannot steal focus from another decision.
-   * @param name - Original file name, or a Host-provided label for a pasted image.
-   * @param destination - Fixed application operation, never a filename or user input.
-   * @param signal - Cancellation of the originating request.
-   * @returns Completion only after an affirmative decision and successful audit.
+   * Ask once for a batch and issue one ticket per approved name.
+   * @param names - Original names in selection order. No contents cross this boundary.
+   * @param destination - Host-controlled operation label.
+   * @param scope - Session or workspace and operation owning this selection.
+   * @param signal - Picker lifetime.
+   * @returns Single-use tickets; null entries were not selected or were restricted.
    */
-  async require(name: string, destination: string, signal?: AbortSignal): Promise<void> {
+  select(names: readonly string[], destination: string, scope: string, signal?: AbortSignal): Promise<(string | null)[]> {
+    if (!Array.isArray(names) || !names.length || names.length > 100 || !scope || scope.length > 1024
+      || names.some(name => typeof name !== 'string' || name.length > 255)) throw new Error(messages.invalid)
+    const rows = names.map(name => ({
+      name,
+      reason: restricted(name) ? 'restricted' as const
+        : !name.trim() || /[\p{Cc}\p{Cf}\\/]/u.test(name) ? 'invalid' as const : null,
+    }))
     const run = this.pending.then(async () => {
       signal?.throwIfAborted()
-      let choice: Choice | null = null
-      let result: Outcome
-      if (restricted(name)) {
-        result = 'restricted'
-      } else if (!name.trim() || name.length > 255 || /[\p{Cc}\p{Cf}\\/]/u.test(name)) {
-        result = 'invalid'
-      } else {
-        try {
-          choice = await this.services.confirmDocument(name, destination, signal)
-          signal?.throwIfAborted()
-          result = choice === 'yes' ? 'approved' : 'declined'
-        } catch {
-          result = 'unavailable'
-        }
-      }
+      let selected: readonly number[] | undefined
       try {
-        await this.services.audit({
-          id: randomUUID(), time: new Date().toISOString(), operator: userInfo().username,
-          destination, version: 2, choice, result,
-        })
+        selected = rows.every(row => row.reason) ? [] : await this.services.confirmDocument(rows, destination, signal)
+      } catch {
+        selected = undefined
+      }
+      const operator = userInfo().username
+      const decisions = rows.map(({ reason }, index): Audit => {
+        const approved = !reason && !signal?.aborted && selected?.includes(index)
+        return {
+          id: randomUUID(), time: new Date().toISOString(), operator, destination, version: 3,
+          choice: reason ? null : approved ? 'yes' : 'cancel',
+          result: reason ?? (approved ? 'approved' : selected ? 'declined' : 'unavailable'),
+        }
+      })
+      try {
+        for (const event of decisions) await this.services.audit(event)
       } catch {
         throw new Error('无法记录文档密级校验结果，已阻止上传。')
       }
       signal?.throwIfAborted()
-      if (result !== 'approved') throw new Error(messages[result])
+      if (!decisions.some(item => item.result === 'approved')) {
+        const firstReason = rows[0]?.reason
+        if (firstReason && rows.every(row => row.reason)) throw new Error(messages[firstReason])
+        throw new Error(selected ? messages.declined : messages.unavailable)
+      }
+      const now = Date.now()
+      for (const [id, ticket] of this.tickets) if (ticket.expires <= now) this.tickets.delete(id)
+      if (this.tickets.size + rows.length > 4096) throw new Error(messages.unavailable)
+      return rows.map(({ name }, index) => {
+        if (decisions[index]?.result !== 'approved') return null
+        const id = randomUUID()
+        this.tickets.set(id, { name, scope, expires: now + 60 * 60 * 1000 })
+        return id
+      })
     })
-    this.pending = run.catch(() => {})
+    this.pending = run.then(() => {}, () => {})
     return run
+  }
+
+  /**
+   * Silently redeem a ticket. Never prompt from an execution or retry path.
+   * @param name - Original name supplied for storage.
+   * @param scope - Receiving session or workspace and operation.
+   * @param id - Opaque selection ticket.
+   */
+  consume(name: string, scope: string, id: unknown): void {
+    const ticket = typeof id === 'string' ? this.tickets.get(id) : undefined
+    if (!ticket || ticket.name !== name || ticket.scope !== scope || ticket.expires <= Date.now()) {
+      throw new Error('文件未确认非密或确认已失效，请重新选择文件。')
+    }
+    this.tickets.delete(id as string)
+  }
+
+  /** Confirm one immediate import, such as a knowledge base attachment.
+   * @param name - Original file name.
+   * @param destination - Application operation.
+   * @param signal - Request lifetime.
+   * @returns Completion after selection and audit.
+   */
+  async require(name: string, destination: string, signal?: AbortSignal): Promise<void> {
+    const [ticket] = await this.select([name], destination, destination, signal)
+    this.consume(name, destination, ticket)
   }
 }

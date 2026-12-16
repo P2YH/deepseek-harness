@@ -400,7 +400,11 @@ describe('Session-addressed file upload', () => {
 
   it('assembles the scoped streaming request and parses progress and receipt fields', async () => {
     const progress = vi.fn()
-    const fetch = vi.fn((_url: string | URL, init: RequestInit) => {
+    const fetch = vi.fn((url: string | URL, init: RequestInit) => {
+      if (url === 'api/session/confirmUploadNames') {
+        expect(JSON.parse(String(init.body))).toEqual({ sessionId: SESSION_ID, names: ['notes & refs.pdf', 'notes & refs.pdf'] })
+        return Promise.resolve(Response.json({ tickets: [null, 'ticket'] }))
+      }
       expect(init.body).toBeInstanceOf(Blob)
       progress({ loaded: 2, total: 4 })
       return Promise.resolve(new Response(JSON.stringify({
@@ -414,7 +418,13 @@ describe('Session-addressed file upload', () => {
     ;(globalThis as UploadGlobal).__DSH_FILE_UPLOAD__ = { fetch }
     const { fiber, service } = await scopedService()
     const signal = new AbortController().signal
-    const file = new Blob(['data'])
+    const file = new File(['data'], 'notes & refs.pdf')
+    const other = new File(['other'], file.name)
+    const selected = await service.select(SESSION_ID, [other, file])
+    expect(selected).toHaveLength(1)
+    expect(selected[0]).toBe(file)
+    expect(service.selectionId(other)).toBeUndefined()
+    expect(fetch).toHaveBeenCalledTimes(1)
 
     await expect(service.upload(SESSION_ID, file, 'notes & refs.pdf', signal, progress)).resolves.toEqual({
       ok: true,
@@ -427,7 +437,7 @@ describe('Session-addressed file upload', () => {
       'api/session/uploadFileBinary?sessionId=s1&name=notes+%26+refs.pdf',
       expect.objectContaining({
         method: 'POST',
-        headers: { 'content-type': 'application/octet-stream' },
+        headers: { 'content-type': 'application/octet-stream', 'x-dsh-selection': 'ticket' },
         body: file,
         signal,
       }),
@@ -444,12 +454,12 @@ describe('Session-addressed file upload', () => {
       },
     }))
     const { fiber, service } = await scopedService({ remote })
-    await expect(service.upload(SESSION_ID, Uint8Array.of(0, 0, 0), 'bytes.bin'))
+    await expect(service.upload(SESSION_ID, Uint8Array.of(0, 0, 0), 'bytes.bin', undefined, undefined, 'ticket'))
       .resolves.toMatchObject({ ok: true })
     await expect(service.upload(SESSION_ID, Uint8Array.of(1)))
       .resolves.toMatchObject({ ok: true })
     expect(remote.mock.calls).toEqual([
-      [SESSION_ID, { data: 'AAAA', name: 'bytes.bin' }, undefined],
+      [SESSION_ID, { data: 'AAAA', name: 'bytes.bin', selectionId: 'ticket' }, undefined],
       [SESSION_ID, { data: 'AQ==' }, undefined],
     ])
     await fiber.dispose()

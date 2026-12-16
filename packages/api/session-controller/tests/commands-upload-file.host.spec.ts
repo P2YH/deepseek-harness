@@ -122,7 +122,7 @@ async function uploadHarness(
   ctx.provide('connection', {
     fetch: {
       register: (route: { readonly fetch: (request: Request) => Promise<Response> }) => {
-        uploadRoute = route.fetch
+        uploadRoute ??= route.fetch
         return () => {}
       },
     },
@@ -141,7 +141,7 @@ async function uploadHarness(
   const agents = new ApiSessionAgentController(ctx)
   vi.spyOn(agents, 'resolveAgent').mockResolvedValue({ agent })
   const uploads = new FileUploads(ctx)
-  vi.spyOn(uploads, 'checkUploadName').mockResolvedValue(undefined)
+  vi.spyOn(uploads, 'consumeUploadName').mockImplementation(() => {})
   if (uploadRoute === undefined) throw new Error('file upload route was not registered')
   return {
     ctx,
@@ -173,7 +173,9 @@ function promptRequest(content: Parameters<SessionCommandController['prompt']>[0
 describe('Session file uploads', () => {
   it('blocks every file and image carrier before persistence, including inline prompt images', async () => {
     const { uploads, controller, agent, saveFile, saveFileStream, saveImages, followup } = await uploadHarness()
-    vi.mocked(uploads.checkUploadName).mockRejectedValue(new RemoteError('session/attachment-invalid', 'document denied', { reason: 'DOCUMENT_REJECTED' }))
+    vi.mocked(uploads.consumeUploadName).mockImplementation(() => {
+      throw new RemoteError('session/attachment-invalid', 'document denied', { reason: 'DOCUMENT_REJECTED' })
+    })
     const signal = new AbortController().signal
     await expect(uploads.upload(agent, { data: 'AAAA', name: 'restricted.txt' }, signal)).rejects.toThrow('document denied')
     await expect(uploads.uploadStream({ sessionId: SESSION, data: chunks([1]), name: 'x.docx' })).rejects.toThrow('document denied')
@@ -181,7 +183,7 @@ describe('Session file uploads', () => {
     await expect(controller.prompt(promptRequest([
       { type: 'image', mediaType: 'image/png', data: 'AAAA' },
     ]), USER_SOURCE)).rejects.toThrow('document denied')
-    expect(uploads.checkUploadName).toHaveBeenCalledTimes(4)
+    expect(uploads.consumeUploadName).toHaveBeenCalledTimes(4)
     expect(saveFile).not.toHaveBeenCalled()
     expect(saveFileStream).not.toHaveBeenCalled()
     expect(saveImages).not.toHaveBeenCalled()
