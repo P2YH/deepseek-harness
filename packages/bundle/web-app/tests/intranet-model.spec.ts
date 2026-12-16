@@ -28,7 +28,7 @@ async function composition(mode: 'standard' | 'intranet'): Promise<Context> {
   ctx.loader.builtins.llm = Llm
   ctx.loader.builtins['default-model'] = DefaultModel
   ctx.loader.builtins['pi-ai'] = PiAi
-  await ctx.loader.root.update(configured)
+  await ctx.loader.root.update(configured.data)
   await ctx.loader.await()
   return ctx
 }
@@ -143,8 +143,8 @@ it('retains a truncated Dizhi answer when continuing under official defaults', a
     messages: [prompt, first.message, createUserMessage({ content: [{ type: 'text', text: '继续' }], source: { kind: 'user' } })] })
   expect(next.finish).toEqual({ kind: 'stop' })
   expect(server.requests[1]).toMatchObject({ max_tokens: 128_000, messages: [
-    { role: 'user', content: 'Complete the report.' },
+    { role: 'user', content: [{ type: 'text', text: 'Complete the report.' }] },
     { role: 'assistant', content: 'partial answer' },
-    { role: 'user', content: '继续' },
+    { role: 'user', content: [{ type: 'text', text: '继续' }] },
   ] })
 })

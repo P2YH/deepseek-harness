@@ -74,6 +74,7 @@ export function applyDistributionEntries(entries: EntryOptions[], mode: Distribu
  */
 export function installDistributionPolicy(ctx: Context): void {
   if (distributionModeOf(ctx) !== 'intranet') return
+  // Apply policy to the source fields before validation wraps them in volatile values.
   ctx.on('internal/config', (fiber, next) => {
     const config: unknown = next()
     const entry = fiber.entry
@@ -83,5 +84,5 @@ export function installDistributionPolicy(ctx: Context): void {
     }
     if (entry.options.group && Array.isArray(config)) return applyDistributionEntries(config as EntryOptions[], 'intranet')
     return enforceConfig(entry.options.name, config)
-  }, { global: true, prepend: true })
+  }, { global: true })
 }

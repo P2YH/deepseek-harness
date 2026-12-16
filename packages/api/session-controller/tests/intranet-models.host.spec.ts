@@ -12,6 +12,7 @@ import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import type { SessionAccess, SessionHandle } from '@deepseek-ai/dsh-session-persistence'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import type { SessionRequestId } from '../src/types.ts'
+import { ModelController } from '../../settings-controller/src/models.ts'
 import { createSessionTestRemote, testSessionPersistence } from './test-remote.ts'
 
 class IntranetAdapter extends LlmAdapter {
@@ -95,7 +96,8 @@ it('creates an empty workspace Session and rejects sending until an explicit mod
   const session = ctx.sessions.get(sessionId)
   if (session === undefined) throw new Error('session was not created')
   const initial = [...session.snapshotEvents()]
-  expect(await remote.modelCatalog()).toMatchObject({ ok: true, value: { default: null } })
+  const models = new ModelController(ctx)
+  expect(await models.catalog()).toMatchObject({ default: null })
   expect(await remote.prompt({ sessionId, requestId: 'unconfigured' as SessionRequestId,
     mode: 'queue', content: [{ type: 'text', text: 'Do work' }] }))
     .toMatchObject({ ok: false, error: { code: 'session/model-required' } })
@@ -105,8 +107,8 @@ it('creates an empty workspace Session and rejects sending until an explicit mod
   expect(await remote.selectModel({ sessionId, provider: 'gateway', model: 'company-model' }))
     .toMatchObject({ ok: true })
   expect(save).toHaveBeenCalledWith({ provider: 'gateway', model: 'company-model' })
-  expect(await remote.modelCatalog()).toMatchObject({ ok: true,
-    value: { default: { provider: 'gateway', model: 'company-model' } } })
+  expect(await models.catalog()).toMatchObject({
+    default: { provider: 'gateway', model: 'company-model' } })
   expect(await remote.prompt({ sessionId, requestId: 'configured' as SessionRequestId,
     mode: 'queue', content: [{ type: 'text', text: 'Do work' }] })).toMatchObject({ ok: true })
   await ctx.agents.get(sessionId)?.whenIdle()
@@ -122,13 +124,13 @@ it('creates an empty workspace Session and rejects sending until an explicit mod
 })
 
 it('rejects account model initialization before inspecting provider configuration or credentials', async () => {
-  const { ctx, remote, save } = await fixture()
+  const { ctx, save } = await fixture()
   const settings = vi.fn(() => { throw new Error('settings must not be inspected') })
   const credentials = vi.fn(() => { throw new Error('credentials must not be inspected') })
   ctx.provide('settings', { describe: settings } as never)
   ctx.provide('credentials', { describe: credentials } as never)
-  expect(await remote.initializeDefaultModel())
-    .toMatchObject({ ok: false, error: { code: 'session/provider-models-unavailable' } })
+  await expect(new ModelController(ctx).initializeDefaultModel()).rejects
+    .toMatchObject({ code: 'models/provider-models-unavailable' })
   expect(settings).not.toHaveBeenCalled()
   expect(credentials).not.toHaveBeenCalled()
   expect(save).not.toHaveBeenCalled()

@@ -72,7 +72,7 @@ it('reapplies the policy after profile, home and launch overlays without rewriti
   }
   const context = {
     name: 'web', dir, patchPath, installAnchor: join(home, 'package.json'), home, cwd: home,
-    startedBundles: ['base'], overlays: [{ id: official.id, disabled: false }],
+    startedBundles: ['base'], overlayPaths: [homePatch],
     telemetryDisabledEnv: undefined, distributionMode: 'intranet' as const,
   }
   for (let reload = 0; reload < 2; reload++) {
@@ -114,8 +114,8 @@ it('boots without an official model and enforces availability on subsequent Load
   const findEntry = (id: string) => [...ctx.loader.entries()].find(entry => entry.options.id === id)!
   const llmEntry = findEntry('llm')
   const defaultEntry = findEntry('agent-default-model')
-  const llmConfig = () => llmEntry.fiber?.config as llmModule.Config | undefined
-  const defaultConfig = () => defaultEntry.fiber?.config as defaultModelModule.Config | undefined
+  const llmConfig = () => llmEntry.fiber?.effectiveConfig as llmModule.Config | undefined
+  const defaultConfig = () => defaultEntry.fiber?.effectiveConfig as defaultModelModule.Config | undefined
   expect(llmEntry.fiber?.state).toBe(FiberState.ACTIVE)
   expect(defaultEntry.fiber?.state).toBe(FiberState.ACTIVE)
   expect(defaultConfig()?.provider.get()).toBeUndefined()

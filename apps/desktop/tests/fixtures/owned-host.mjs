@@ -8,19 +8,22 @@ const worker = 'setInterval(() => {}, 1000); require("node:fs").writeFileSync(pr
 const child = spawn(process.execPath, ['-e', worker, internal], { detached: true, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true })
 child.unref()
 let externalAccepted = false
+let authenticated = false
 process.on('message', message => {
+  if (message.type === 'desktop-auth') authenticated = true
   if (message.type === 'desktop-external-result') {
     if (message.error) throw new Error(message.error)
     externalAccepted = true
   }
   if (message.type === 'shutdown') process.send({ type: 'shutdown-complete' }, () => process.exit(0))
 })
+process.send({ type: 'starting', runId: 'c254ab28-97c9-4382-95e6-2db9c66f98c8' })
 process.send({ type: 'desktop-external-action', requestId: 'external-fixture', action: {
   kind: 'launch', command: process.execPath, args: ['-e', worker, external],
   options: { env: process.env, watchMs: 50, windowsHide: true },
 } })
 const readiness = setInterval(() => {
-  if (!externalAccepted || !existsSync(internal) || !existsSync(external)) return
+  if (!authenticated || !externalAccepted || !existsSync(internal) || !existsSync(external)) return
   clearInterval(readiness)
   process.send({ type: 'ready', url: 'http://127.0.0.1:1/' })
 }, 10)

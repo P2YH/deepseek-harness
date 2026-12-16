@@ -1,5 +1,5 @@
 /** Main-view occurrence of the native Conversation header. */
-import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /**
  * Render the header with main-view navigation.

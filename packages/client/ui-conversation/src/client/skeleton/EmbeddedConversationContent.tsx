@@ -1,5 +1,5 @@
 /** Supported embedded presentation, including local Workspace navigation and transcript-only use. */
-import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots'
+import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '../contract/slots.ts'
 import css from './ConversationRoot.module.css'
 
@@ -17,7 +17,7 @@ export function EmbeddedConversationContent(props: FactoryComponentPropsOf<'conv
       hero: props.hero,
       heroBrand: props.heroBrand,
       readOnly: props.readOnly,
-      onSelectWorkspace: props.onSelectWorkspace,
+      onWorkspaceSelected: workspaceId => props.onSelectWorkspace(workspaceId),
     })}
   </div>
 }

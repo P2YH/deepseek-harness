@@ -30,6 +30,44 @@ Source: [`packages/host/product-telemetry-otel/src/index.ts`](../../packages/hos
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxintranettelemetry--intranettelemetryservice"></a>
+
+### `ctx.intranetTelemetry` — `IntranetTelemetryService`
+
+Associates model attempts with feature operations and queues usage events.
+
+```ts cordis-catalog
+/** Record startup at most once per service instance. */
+recordAppStarted(): void
+
+/**
+ * Start tracking a feature and optionally associate it with a Session.
+ * @param input - Feature and operation identifiers.
+ * @returns A handle for recording the final outcome.
+ */
+startFeature(input: StartFeatureInput): FeatureHandle
+
+/**
+ * Attribute subsequent Session activity to an existing operation.
+ * @param sessionId - Session to observe.
+ * @param operationId - Existing operation identifier.
+ * @param feature - Feature responsible for the operation.
+ * @returns A callback that releases this binding unless it was replaced.
+ */
+bindSessionOperation(sessionId: string, operationId: string, feature: string): () => void
+
+/**
+ * Request delivery without waiting for the next retry.
+ * @param timeoutMs - Optional request timeout in milliseconds.
+ * @returns Completion of the delivery attempt.
+ */
+flushNow(timeoutMs?: number): Promise<void>
+```
+
+Types: [FeatureHandle](../../packages/bundle/web-app/README.md) · [StartFeatureInput](../../packages/bundle/web-app/README.md)
+
+Source: [`packages/bundle/web-app/src/intranet-telemetry.ts`](../../packages/bundle/web-app/src/intranet-telemetry.ts)
+
 <a id="ctxproductanalytics--productanalytics"></a>
 
 ### `ctx.productAnalytics` — `ProductAnalytics`

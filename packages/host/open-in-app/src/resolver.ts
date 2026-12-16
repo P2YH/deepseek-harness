@@ -58,21 +58,23 @@ export type OpenInAppLaunchOutcome = 'launched' | 'missing' | 'failed'
 /**
  * Launch one application adapter detached from this process: the child gets a
  * credential-scrubbed environment (never the harness's `*KEY*`/`*SECRET*`
- * variables) plus the adapter's explicit environment entries, holds no stdio
- * pipe, and outlives dsh. Windows GUI processes remain visible unless the
- * adapter explicitly hides its own CLI process. Launch success is decoupled
- * from process exit — launchers such as kitty or the JetBrains IDEs stay in
- * the foreground for their whole window lifetime, so the watch window only
- * catches launchers that fail immediately: rejects on a spawn failure and on
- * a nonzero exit inside the window; a child still running when the window
- * closes is unrefed and counted launched, never killed.
+ * variables) without an inherited `ELECTRON_RUN_AS_NODE`, plus the adapter's
+ * explicit environment entries, holds no stdio pipe, and outlives dsh. Windows
+ * GUI processes remain visible unless the adapter explicitly hides its own CLI
+ * process. Launch success is decoupled from process exit — launchers such as
+ * kitty or the JetBrains IDEs stay in the foreground for their whole window
+ * lifetime, so the watch window only catches launchers that fail immediately:
+ * rejects on a spawn failure and on a nonzero exit inside the window; a child
+ * still running when the window closes is unrefed and counted launched, never
+ * killed.
  * @param command - executable path or PATH name.
  * @param args - argv (never a shell string).
  * @param options - watch-window length and adapter-specific process options.
  * @returns after the launch is counted successful; rejects on early failure.
  */
 export const launchDetachedApp: OpenInAppLauncher = (command, args, options) =>
-  launchDetachedApplication(command, args, { ...options, env: { ...scrubbedParentEnv(), ...options.env } })
+  launchDetachedApplication(command, args, { ...options, env: { ...Object.fromEntries(Object.entries(scrubbedParentEnv())
+    .filter(([name]) => name.toUpperCase() !== 'ELECTRON_RUN_AS_NODE')), ...options.env } })
 
 /** Injectable platform facts for deterministic tests. */
 export interface OpenInAppInternals {
@@ -388,7 +390,7 @@ export async function findDesktopEntry(
     const path = join(dataDir, 'applications', `${desktopId}.desktop`)
     try {
       return parseDesktopEntry(await readFile(path, 'utf8'))
-    } catch {
+    } catch (_entryUnreadable) {
       // Swallows ENOENT/EACCES: try the next data directory.
     }
   }

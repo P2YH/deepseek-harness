@@ -1,5 +1,5 @@
 /** Native sidebar occurrence of the shared Workspace browser. */
-import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /**
  * Render the browser with its ordinary main-view navigation.
