@@ -1,20 +1,17 @@
-/** Phase one uses the existing local Outline and Keycloak deployment. */
+/** Desktop account gate. Only the M03 development fixture uses browser sign-in. */
 import { BrowserWindow, type Session } from 'electron'
 import type { DesktopLocale } from './locale.ts'
 import type { OutlineSignInResult } from './welcome-api.ts'
 import { openWelcomeWindow } from './welcome-window.ts'
 
 export const outlineWorkspace = 'dsh-plugin-knowledge-base'
-const localOutline = 'http://127.0.0.1:13000/'
-const localIdentity = 'http://127.0.0.1:18080/'
-
-function loginEndpoints(isolatedTest: boolean) {
-  const outline = isolatedTest ? 'https://127.0.0.1:13543/' : localOutline
-  const identity = isolatedTest ? 'https://localhost:18543/' : localIdentity
-  const realm = isolatedTest ? 'dsh-mw-poc' : 'dsh-local'
+function fixtureEndpoints() {
+  const outline = 'https://127.0.0.1:13543/'
+  const identity = 'https://localhost:18543/'
+  const realm = 'dsh-mw-poc'
   return {
     outline,
-    blockedPorts: isolatedTest ? ['13000', '18080', '13543', '18543', '13530', '18580'] : ['13000', '18080'],
+    blockedPorts: ['13000', '18080', '13543', '18543', '13530', '18580'],
     startUrl: new URL('/auth/oidc', outline),
     callbackUrl: new URL('/auth/oidc.callback', outline),
     identityAuthorization: new URL(`/realms/${realm}/protocol/openid-connect/auth`, identity),
@@ -38,7 +35,7 @@ async function hasOutlineAccount(browserSession: Session, outline: string, signa
 }
 
 async function signIn(
-  browserSession: Session, endpoints: ReturnType<typeof loginEndpoints>, username: string, password: string, signal: AbortSignal,
+  browserSession: Session, endpoints: ReturnType<typeof fixtureEndpoints>, username: string, password: string, signal: AbortSignal,
 ): Promise<OutlineSignInResult> {
   signal.throwIfAborted()
   const { outline, startUrl, callbackUrl, identityAuthorization, identitySubmission } = endpoints
@@ -100,19 +97,18 @@ async function signIn(
 
 /** Own the desktop authorization state and the native local account welcome. */
 export class DesktopOutlineLogin {
-  private readonly endpoints: ReturnType<typeof loginEndpoints>
   private loginWindow: BrowserWindow | undefined
   private opening: Promise<void> | undefined
   private access: 'locked' | 'guest' | 'account' = 'locked'
 
-  /** @param isolatedTest Use the M03 development fixture, never the packaged login. */
-  constructor(isolatedTest = false, private readonly localAccount?: {
+  /** @param localAccount The knowledge service, or the explicitly selected development fixture. */
+  constructor(private readonly localAccount: 'm03-fixture' | {
     origin: string
     signIn(username: string, password: string, signal: AbortSignal): Promise<OutlineSignInResult>
-  }) { this.endpoints = loginEndpoints(isolatedTest) }
+  }) {}
 
-  /** Address used by the knowledge-base workbench after sign-in. */
-  get outlineUrl(): string { return this.endpoints.outline }
+  /** Address used only by the isolated M03 workspace adapter. */
+  get outlineUrl(): string { return fixtureEndpoints().outline }
   get workspaceUnlocked(): boolean { return this.access !== 'locked' }
   get knowledgeAllowed(): boolean { return this.access === 'account' }
   get window(): BrowserWindow | undefined { return this.loginWindow }
@@ -122,9 +118,11 @@ export class DesktopOutlineLogin {
   /** Match the fixed local backends, including loopback aliases. */
   isLocalService(url: URL): boolean {
     const hostname = url.hostname.toLowerCase().replace(/\.$/, '')
-    return ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
-      && (this.endpoints.blockedPorts.includes(url.port)
-        || (this.localAccount !== undefined && url.port === new URL(this.localAccount.origin).port))
+    const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(hostname)
+    if (this.localAccount === 'm03-fixture') return loopback && fixtureEndpoints().blockedPorts.includes(url.port)
+    const service = new URL(this.localAccount.origin)
+    return url.origin === service.origin || (loopback && ['localhost', '127.0.0.1', '[::1]'].includes(service.hostname)
+      && url.protocol === service.protocol && url.port === service.port)
   }
 
   async show(
@@ -183,8 +181,8 @@ export class DesktopOutlineLogin {
         pending = true
         try {
           const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)])
-          const result = this.localAccount === undefined
-            ? await signIn(workspaceSession(), this.endpoints, username, password, signal)
+          const result = this.localAccount === 'm03-fixture'
+            ? await signIn(workspaceSession(), fixtureEndpoints(), username, password, signal)
             : await this.localAccount.signIn(username, password, signal)
           if (result !== 'signed-in') return result
           signal.throwIfAborted()

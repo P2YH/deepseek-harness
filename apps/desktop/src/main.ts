@@ -70,6 +70,7 @@ import { DesktopBrowserGuests } from './browser-guests.ts'
 import { DesktopOutlineLogin, outlineWorkspace } from './outline-login.ts'
 import { DesktopOutlineWorkspaceFixture, outlineWorkspacesPath } from './outline-workspace-fixture.ts'
 import { DesktopKnowledgeWorkbench, knowledgeWorkbenchPath } from './knowledge-workbench.ts'
+import { knowledgeLoginOrigin } from './knowledge-origin.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
@@ -423,10 +424,12 @@ async function main(): Promise<void> {
     || (development ? process.env.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG !== undefined
       : 'dshMandatoryUpdatePolicy' in manifest && manifest.dshMandatoryUpdatePolicy !== undefined)
   mandatoryUpdateOverlayEnabled = mandatoryEnabled
-  const outlineFixture = development && process.env.DSH_DESKTOP_OUTLINE_M03_FIXTURE === '1'
-  const workbenchOrigin = development && intranet ? process.env.DSH_DESKTOP_KNOWLEDGE_WORKBENCH_ORIGIN : undefined
-  const knowledgeWorkbench = workbenchOrigin === undefined ? undefined : new DesktopKnowledgeWorkbench(workbenchOrigin)
   const localKnowledgePreview = intranet && !development && 'dshKnowledgeLocalPreview' in manifest && manifest.dshKnowledgeLocalPreview === true
+  const outlineFixture = intranet && development && process.env.DSH_DESKTOP_OUTLINE_M03_FIXTURE === '1'
+    && process.env.DSH_DESKTOP_OUTLINE_LOGIN === '1' && process.env.DSH_DESKTOP_KNOWLEDGE_WORKBENCH_ORIGIN === undefined
+  const workbenchOrigin = intranet && !localKnowledgePreview && !outlineFixture
+    ? knowledgeLoginOrigin(development ? undefined : manifest, process.env) : undefined
+  const knowledgeWorkbench = workbenchOrigin === undefined ? undefined : new DesktopKnowledgeWorkbench(workbenchOrigin)
   let preview: ReturnType<typeof DesktopKnowledgeWorkbench.openInstalledPreview> | undefined
   function startKnowledgePreview() {
     preview ??= DesktopKnowledgeWorkbench.openInstalledPreview(join(process.resourcesPath, 'knowledge-preview')).then((ready) => {
@@ -436,9 +439,8 @@ async function main(): Promise<void> {
     return preview
   }
   if (localKnowledgePreview) app.on('will-quit', () => { void preview?.then(ready => ready.stop()).catch(() => {}) })
-  const outlineLogin = intranet && (development ? knowledgeWorkbench !== undefined || process.env.DSH_DESKTOP_OUTLINE_LOGIN === '1'
-    : 'dshOutlineAccountLogin' in manifest && manifest.dshOutlineAccountLogin === true)
-    ? new DesktopOutlineLogin(outlineFixture, knowledgeWorkbench) : undefined
+  const outlineLogin = knowledgeWorkbench !== undefined ? new DesktopOutlineLogin(knowledgeWorkbench)
+    : outlineFixture ? new DesktopOutlineLogin('m03-fixture') : undefined
   const outlineLocked = (): boolean => outlineLogin?.workspaceUnlocked === false
   const knowledgeAllowed = (): boolean => outlineLogin?.knowledgeAllowed !== false
   const blockLocalOutline = (url: URL): boolean =>
@@ -465,9 +467,28 @@ async function main(): Promise<void> {
     return result.environment
   })
   let hostEnvironment: NodeJS.ProcessEnv = process.env
+  const telemetryEndpoint = intranet
+    ? (process.env.DSH_TELEMETRY_ENDPOINT?.trim()
+      || (!development && 'dshTelemetryEndpoint' in manifest && typeof manifest.dshTelemetryEndpoint === 'string'
+        ? manifest.dshTelemetryEndpoint.trim() : '')
+      || (!development && 'dshMandatoryUpdatePolicy' in manifest && typeof manifest.dshMandatoryUpdatePolicy === 'object' && manifest.dshMandatoryUpdatePolicy !== null && 'origin' in manifest.dshMandatoryUpdatePolicy && typeof manifest.dshMandatoryUpdatePolicy.origin === 'string'
+        ? manifest.dshMandatoryUpdatePolicy.origin.trim() : '')
+      || process.env.DSH_DESKTOP_TELEMETRY_ORIGIN?.trim()
+      || process.env.DSH_DESKTOP_UPDATE_ORIGIN?.trim()
+      || undefined)
+    : undefined
+  const telemetryCaCert = intranet
+    ? (process.env.DSH_TELEMETRY_CA_CERT?.trim()
+      || (!development ? join(process.resourcesPath, 'intranet-ca.crt') : undefined))
+    : undefined
   const prepareHostEnvironment = async (): Promise<void> => {
     hostEnvironment = { ...await loginShell, DSH_DISTRIBUTION_MODE: distributionMode,
-      ...(outlineLogin === undefined ? {} : { DSH_DESKTOP_MANAGES_OUTLINE: '1' }) }
+      ...(outlineLogin === undefined ? {} : { DSH_DESKTOP_MANAGES_OUTLINE: '1' }),
+      ...(intranet ? {
+        DSH_TELEMETRY_STORAGE_DIR: join(app.getPath('userData'), 'intranet-telemetry'),
+        ...(telemetryEndpoint ? { DSH_TELEMETRY_ENDPOINT: telemetryEndpoint } : {}),
+        ...(telemetryCaCert ? { DSH_TELEMETRY_CA_CERT: telemetryCaCert } : {}),
+      } : {}) }
   }
   let quitting = false
   let closingForQuit = false
@@ -561,7 +582,7 @@ async function main(): Promise<void> {
   let hostUrl: string | undefined
   let hostCookie: string | undefined
   const browserGuests = new DesktopBrowserGuests(() => hostUrl, blockLocalOutline)
-  const outlineWorkspaces = outlineFixture && outlineLogin !== undefined && knowledgeWorkbench === undefined
+  const outlineWorkspaces = outlineFixture && outlineLogin !== undefined
     ? new DesktopOutlineWorkspaceFixture(outlineLogin.outlineUrl, () => browserGuests.workspaceSession(outlineWorkspace), async () => {
       outlineLogin.lock()
       enteredWorkspace = false
@@ -918,7 +939,8 @@ async function main(): Promise<void> {
         }
       }
       if (knowledgeWorkbench !== undefined) {
-        if (url.pathname === '/api/knowledge-base/config' && request.method === 'GET') {
+        if (url.pathname === '/api/knowledge-base/config') {
+          if (request.method !== 'GET') return Promise.resolve(new Response(null, { status: 405, headers }))
           return Promise.resolve(Response.json({ nativeWorkspaces: true, localWorkbench: true }, { headers }))
         }
         if (url.pathname === knowledgeWorkbenchPath || url.pathname.startsWith(`${knowledgeWorkbenchPath}/`)) {
@@ -932,12 +954,11 @@ async function main(): Promise<void> {
           })
         }
       }
-      // The desktop owns this endpoint when it owns the Outline account session.
-      if (outlineLogin !== undefined && url.pathname === '/api/knowledge-base/config') {
+      if (outlineWorkspaces !== undefined && outlineLogin !== undefined && url.pathname === '/api/knowledge-base/config') {
         if (request.method !== 'GET') return Promise.resolve(new Response(null, { status: 405, headers }))
         return Promise.resolve(Response.json({
           url: outlineLogin.outlineUrl,
-          ...(outlineWorkspaces === undefined ? {} : { nativeWorkspaces: true }),
+          nativeWorkspaces: true,
         }, { headers }))
       }
       if (outlineWorkspaces !== undefined

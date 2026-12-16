@@ -22,6 +22,10 @@
       "types": "./lib/types/startup.d.ts",
       "default": "./lib/startup.js"
     },
+    "./intranet-telemetry": {
+      "types": "./lib/types/intranet-telemetry.d.ts",
+      "default": "./lib/intranet-telemetry.js"
+    },
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./presets/*.patch.yml": "./presets/*.patch.yml",
     "./src/*": "./src/*",
@@ -34,6 +38,8 @@
     "locale/startup/*.json",
     "lib/index.js",
     "lib/startup.js",
+    "lib/intranet-telemetry.js",
+    "lib/intranet-telemetry-queue.js",
     "cordis.patch.yml",
     "presets/standard.patch.yml",
     "presets/ptc.patch.yml",

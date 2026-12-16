@@ -5,14 +5,15 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { z } from 'zod'
+import { knowledgeOrigin } from './knowledge-origin.ts'
 import type { OutlineSignInResult } from './welcome-api.ts'
 
 const signInResult = z.object({ data: z.object({ token: z.string().regex(/^[a-f0-9]{64}$/u) }) })
 const noStore = { 'cache-control': 'no-store' }
 const localSettings = z.object({ databaseFile: z.string().min(1), tlsDirectory: z.string().min(1), databaseSchema: z.string().optional() })
-const localSession = z.object({ origin: z.url(), token: signInResult.shape.data.shape.token,
+const localSession = z.object({ origin: z.url().regex(/^https:\/\/127\.0\.0\.1:\d{2,5}$/u), token: signInResult.shape.data.shape.token,
   fingerprint: z.string().regex(/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/u) })
-/** The loopback knowledge service API forwarded by the development desktop. */
+/** Authenticated knowledge service routes forwarded by the desktop. */
 export const knowledgeWorkbenchPath = '/api/knowledge-base/spaces'
 
 export class DesktopKnowledgeWorkbench {
@@ -20,8 +21,7 @@ export class DesktopKnowledgeWorkbench {
   private token: string | undefined
 
   constructor(origin: string) {
-    if (!/^https:\/\/127\.0\.0\.1:\d{2,5}$/u.test(origin)) throw new Error('Expected a loopback HTTPS knowledge service')
-    this.origin = new URL(origin).origin
+    this.origin = knowledgeOrigin(origin)
   }
 
   static async openInstalledPreview(directory: string) {

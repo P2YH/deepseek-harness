@@ -22,7 +22,7 @@ export interface DesktopElectronBuilderConfig {
     readonly dshUpdatesEnabled?: true
     readonly dshBundledPlugins?: true
     readonly dshIntranetModelCredentials?: true
-    readonly dshOutlineAccountLogin?: true
+    readonly dshKnowledgeWorkbenchOrigin?: string
     readonly dshMandatoryUpdatePolicy?: unknown
   }
   readonly asarUnpack: readonly string[]

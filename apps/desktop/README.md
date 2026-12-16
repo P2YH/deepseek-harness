@@ -247,6 +247,8 @@ The welcome window follows system appearance with the design’s Platform light/
 
 ## Package
 
+For an intranet desktop with knowledge login, set `DSH_DESKTOP_KNOWLEDGE_WORKBENCH_ORIGIN` at build time to an HTTPS origin or a loopback HTTP origin. The installed desktop reads only `dshKnowledgeWorkbenchOrigin` from its manifest for this destination. It sends credentials to `/local/sign-in` and keeps the bearer token in the main process. The development shell reads the same variable at launch in intranet mode.
+
 <a id="release-versions"></a>
 <a id="upload-updates"></a>
 <a id="windows-ev-signing"></a>

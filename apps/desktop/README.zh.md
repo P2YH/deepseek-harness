@@ -247,6 +247,8 @@ Desktop 在 Host 启动后、打开工作区前检查模型 API Key 引用是否
 
 ## 打包
 
+内网桌面版需要知识库登录时，在构建时将 `DSH_DESKTOP_KNOWLEDGE_WORKBENCH_ORIGIN` 设为 HTTPS 服务源地址或本机回环 HTTP 地址。安装版仅从包清单的 `dshKnowledgeWorkbenchOrigin` 读取该地址，向 `/local/sign-in` 提交凭据，访问令牌保存在主进程中。内网模式的开发版在启动时读取同一环境变量。
+
 <a id="release-versions"></a>
 <a id="upload-updates"></a>
 <a id="windows-ev-signing"></a>

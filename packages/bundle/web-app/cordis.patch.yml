@@ -86,6 +86,17 @@
         enabled: true
         appVersion: !!js process.env.DSH_CLIENT_VERSION
 
+    - id: intranet-telemetry
+      name: '@deepseek-ai/dsh-web-app/intranet-telemetry'
+      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' || ctx.get('distributionMode') !== 'intranet'"
+      config:
+        enabled: true
+        appVersion: !!js process.env.DSH_CLIENT_VERSION
+        endpoint: !!js process.env.DSH_TELEMETRY_ENDPOINT
+        storageDir: !!js process.env.DSH_TELEMETRY_STORAGE_DIR
+        caCertPath: !!js process.env.DSH_TELEMETRY_CA_CERT
+        channel: !!js process.env.DSH_DESKTOP_UPDATE_CHANNEL
+
     # Host-owned authorization sampled at Agent creation. The Plugins page
     # edits this settings namespace independently of the selected preset.
     - id: subagent-model-selection-settings
