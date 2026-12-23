@@ -131,6 +131,9 @@ export function createElectronBuilderConfig(
   const productVersion = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version
   const buildVersion = resolveDesktopBuildVersion(env, productVersion)
   const packaged = resolveDesktopBuildCommit(env)
+  const telemetryEndpoint = intranet
+    ? (env.DSH_TELEMETRY_ENDPOINT?.trim() || env.DSH_DESKTOP_TELEMETRY_ORIGIN?.trim() || undefined)
+    : undefined
   return {
     appId,
     protocols: [{ name: 'DeepSeek Harness', schemes: ['dsh'] }],
@@ -140,6 +143,7 @@ export function createElectronBuilderConfig(
       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
       ...(intranet && update !== undefined ? { dshUpdatesEnabled: true } : {}),
       ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
+      ...(telemetryEndpoint === undefined ? {} : { dshTelemetryEndpoint: telemetryEndpoint }),
       ...(intranetKeysFile === undefined ? {} : { dshIntranetModelCredentials: true }),
       ...(knowledgeOrigin ? { dshKnowledgeWorkbenchOrigin: knowledgeOrigin } : {}),
       ...(bundledPlugins === undefined ? {} : { dshBundledPlugins: true }),

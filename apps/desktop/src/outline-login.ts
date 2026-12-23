@@ -100,20 +100,29 @@ export class DesktopOutlineLogin {
   private loginWindow: BrowserWindow | undefined
   private opening: Promise<void> | undefined
   private access: 'locked' | 'guest' | 'account' = 'locked'
+  private signedInAccount: string | undefined
 
   /** @param localAccount The knowledge service, or the explicitly selected development fixture. */
-  constructor(private readonly localAccount: 'm03-fixture' | {
-    origin: string
-    signIn(username: string, password: string, signal: AbortSignal): Promise<OutlineSignInResult>
-  }) {}
+  constructor(
+    private readonly localAccount: 'm03-fixture' | {
+      origin: string
+      signIn(username: string, password: string, signal: AbortSignal): Promise<OutlineSignInResult>
+    },
+    private readonly onAccountChange?: (account: string | undefined) => void,
+  ) {}
 
   /** Address used only by the isolated M03 workspace adapter. */
   get outlineUrl(): string { return fixtureEndpoints().outline }
   get workspaceUnlocked(): boolean { return this.access !== 'locked' }
   get knowledgeAllowed(): boolean { return this.access === 'account' }
+  get account(): string | undefined { return this.access === 'account' ? this.signedInAccount : undefined }
   get window(): BrowserWindow | undefined { return this.loginWindow }
 
-  lock(): void { this.access = 'locked' }
+  lock(): void {
+    this.access = 'locked'
+    this.signedInAccount = undefined
+    this.onAccountChange?.(undefined)
+  }
 
   /** Match the fixed local backends, including loopback aliases. */
   isLocalService(url: URL): boolean {
@@ -152,13 +161,17 @@ export class DesktopOutlineLogin {
     const lifetime = new AbortController()
     let pending = false
     const canEnter = (): boolean => !pending && !this.workspaceUnlocked && !lifetime.signal.aborted
-    const enter = async (access: 'guest' | 'account'): Promise<void> => {
+    const enter = async (access: 'guest' | 'account', account?: string): Promise<void> => {
       lifetime.signal.throwIfAborted()
       this.access = access
+      this.signedInAccount = access === 'account' ? (account?.trim() || undefined) : undefined
+      this.onAccountChange?.(this.signedInAccount)
       try {
         await onWorkspaceEntry()
       } catch (error) {
         this.access = 'locked'
+        this.signedInAccount = undefined
+        this.onAccountChange?.(undefined)
         throw error
       }
       if (!window.isDestroyed()) window.close()
@@ -186,7 +199,7 @@ export class DesktopOutlineLogin {
             : await this.localAccount.signIn(username, password, signal)
           if (result !== 'signed-in') return result
           signal.throwIfAborted()
-          await enter('account')
+          await enter('account', username)
           return result
         } catch {
           return 'unavailable'

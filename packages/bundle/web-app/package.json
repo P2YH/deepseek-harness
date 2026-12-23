@@ -40,7 +40,6 @@
     "lib/index.js",
     "lib/startup.js",
     "lib/intranet-telemetry.js",
-    "lib/intranet-telemetry-queue.js",
     "cordis.patch.yml",
     "cua.patch.yml",
     "presets/standard.patch.yml",

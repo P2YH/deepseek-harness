@@ -7,7 +7,7 @@ import { DesktopUpdateSettings, type DesktopUpdateConfigVersion } from './update
 import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
-import { access, readFile, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { resolveDistributionMode, type DistributionMode } from '@deepseek-ai/dsh-launch-environment'
@@ -446,8 +446,25 @@ async function main(): Promise<void> {
     return preview
   }
   if (localKnowledgePreview) app.on('will-quit', () => { void preview?.then(ready => ready.stop()).catch(() => {}) })
-  const outlineLogin = knowledgeWorkbench !== undefined ? new DesktopOutlineLogin(knowledgeWorkbench)
-    : outlineFixture ? new DesktopOutlineLogin('m03-fixture') : undefined
+  const telemetryStorageDir = join(app.getPath('userData'), 'intranet-telemetry')
+  const telemetryAccountFile = join(telemetryStorageDir, 'account.txt')
+  const syncTelemetryAccount = (account: string | undefined): void => {
+    if (!intranet) return
+    void (async () => {
+      try {
+        if (account) {
+          await mkdir(telemetryStorageDir, { recursive: true })
+          await writeFile(telemetryAccountFile, `${account}\n`, 'utf8')
+        } else {
+          await rm(telemetryAccountFile, { force: true })
+        }
+      } catch { /* Telemetry account sync never blocks login or startup. */ }
+    })()
+  }
+  // Clear any previous session's account marker until the user signs in.
+  if (intranet) syncTelemetryAccount(undefined)
+  const outlineLogin = knowledgeWorkbench !== undefined ? new DesktopOutlineLogin(knowledgeWorkbench, syncTelemetryAccount)
+    : outlineFixture ? new DesktopOutlineLogin('m03-fixture', syncTelemetryAccount) : undefined
   const outlineLocked = (): boolean => outlineLogin?.workspaceUnlocked === false
   const knowledgeAllowed = (): boolean => outlineLogin?.knowledgeAllowed !== false
   const blockLocalOutline = (url: URL): boolean =>
@@ -473,7 +490,6 @@ async function main(): Promise<void> {
     for (const failure of result.failures) console.warn(`desktop login shell: ${failure.shell} failed (${failure.reason})`)
     return result.environment
   })
-  let hostEnvironment: NodeJS.ProcessEnv = process.env
   const telemetryEndpoint = intranet
     ? (process.env.DSH_TELEMETRY_ENDPOINT?.trim()
       || (!development && 'dshTelemetryEndpoint' in manifest && typeof manifest.dshTelemetryEndpoint === 'string'
@@ -488,14 +504,18 @@ async function main(): Promise<void> {
     ? (process.env.DSH_TELEMETRY_CA_CERT?.trim()
       || (!development ? join(process.resourcesPath, 'intranet-ca.crt') : undefined))
     : undefined
+  const desktopHostOverrides: NodeJS.ProcessEnv = {
+    DSH_DISTRIBUTION_MODE: distributionMode,
+    ...(outlineLogin === undefined ? {} : { DSH_DESKTOP_MANAGES_OUTLINE: '1' }),
+    ...(intranet ? {
+      DSH_TELEMETRY_STORAGE_DIR: join(app.getPath('userData'), 'intranet-telemetry'),
+      ...(telemetryEndpoint ? { DSH_TELEMETRY_ENDPOINT: telemetryEndpoint } : {}),
+      ...(telemetryCaCert ? { DSH_TELEMETRY_CA_CERT: telemetryCaCert } : {}),
+    } : {}),
+  }
+  let hostEnvironment: NodeJS.ProcessEnv = { ...process.env, ...desktopHostOverrides }
   const prepareHostEnvironment = async (): Promise<void> => {
-    hostEnvironment = { ...await loginShell, DSH_DISTRIBUTION_MODE: distributionMode,
-      ...(outlineLogin === undefined ? {} : { DSH_DESKTOP_MANAGES_OUTLINE: '1' }),
-      ...(intranet ? {
-        DSH_TELEMETRY_STORAGE_DIR: join(app.getPath('userData'), 'intranet-telemetry'),
-        ...(telemetryEndpoint ? { DSH_TELEMETRY_ENDPOINT: telemetryEndpoint } : {}),
-        ...(telemetryCaCert ? { DSH_TELEMETRY_CA_CERT: telemetryCaCert } : {}),
-      } : {}) }
+    hostEnvironment = { ...await loginShell, ...desktopHostOverrides }
   }
   let quitting = false
   let closingForQuit = false

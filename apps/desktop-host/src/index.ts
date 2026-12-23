@@ -1,6 +1,7 @@
 /** Launch the Desktop profile through the Web application and report its URL to Electron. */
 
-import { delimiter, isAbsolute, join } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import type { PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
@@ -54,8 +55,36 @@ async function main(): Promise<void> {
   process.env.DSH_PRIMARY_RUNTIME = process.argv[4] || join(runtimeDir, '..', 'runtime', 'primary-runtime')
   const installAnchor = join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
   const profile = loadProfileDirectory('dsh', projectDir, installAnchor)
-  const distributionMode = resolveDistributionMode(process.env.DSH_DISTRIBUTION_MODE)
+  // Fallback to packaged app.asar/package.json when launched without Desktop main env injection.
+  const archiveDir = basename(dirname(runtimeDir)) === 'app.asar' ? dirname(runtimeDir) : undefined
+  let packagedManifest: Record<string, unknown> | undefined
+  if (archiveDir !== undefined) {
+    try {
+      const raw: unknown = JSON.parse(readFileSync(join(archiveDir, 'package.json'), 'utf8'))
+      if (typeof raw === 'object' && raw !== null) packagedManifest = raw as Record<string, unknown>
+    } catch { /* ignore unreadable manifest */ }
+  }
+  const modeInput = process.env.DSH_DISTRIBUTION_MODE
+    ?? (typeof packagedManifest?.dshDistributionMode === 'string' ? packagedManifest.dshDistributionMode : undefined)
+  const distributionMode = resolveDistributionMode(modeInput)
   process.env.DSH_DISTRIBUTION_MODE = distributionMode
+  if (distributionMode === 'intranet') {
+    if (!process.env.DSH_TELEMETRY_ENDPOINT) {
+      const manifestTelemetry = typeof packagedManifest?.dshTelemetryEndpoint === 'string'
+        ? packagedManifest.dshTelemetryEndpoint.trim() : ''
+      const manifestPolicy = packagedManifest?.dshMandatoryUpdatePolicy
+      const policyOrigin = typeof manifestPolicy === 'object' && manifestPolicy !== null && 'origin' in manifestPolicy && typeof manifestPolicy.origin === 'string'
+        ? manifestPolicy.origin.trim() : ''
+      const fallbackEndpoint = manifestTelemetry || policyOrigin
+      if (fallbackEndpoint) process.env.DSH_TELEMETRY_ENDPOINT = fallbackEndpoint
+    }
+    if (!process.env.DSH_TELEMETRY_STORAGE_DIR) {
+      process.env.DSH_TELEMETRY_STORAGE_DIR = join(dirname(projectDir), 'intranet-telemetry')
+    }
+    if (!process.env.DSH_DESKTOP_UPDATE_CHANNEL && typeof packagedManifest?.dshDesktopUpdateChannel === 'string') {
+      process.env.DSH_DESKTOP_UPDATE_CHANNEL = packagedManifest.dshDesktopUpdateChannel
+    }
+  }
   reportSkippedBundles('dsh', profile)
   const application = runProfile({
     environment: loadLayeredEnv('dsh'),

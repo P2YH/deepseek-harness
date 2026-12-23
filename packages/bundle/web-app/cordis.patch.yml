@@ -92,7 +92,7 @@
 
     - id: intranet-telemetry
       name: '@deepseek-ai/dsh-web-app/intranet-telemetry'
-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' || ctx.get('distributionMode') !== 'intranet'"
+      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' || (ctx.get('distributionMode') ?? ctx.get('profileContext')?.distributionMode ?? process.env.DSH_DISTRIBUTION_MODE) !== 'intranet'"
       config:
         enabled: true
         appVersion: !!js process.env.DSH_CLIENT_VERSION
@@ -591,10 +591,11 @@
     - id: ui-agent-preset
       name: '@deepseek-ai/dsh-client-ui-agent-preset'
 
-    # Region-local More menus: pin or unpin plugin launchers and start a
-    # plugin draft.
+    # Intranet workspaces keep installed plugins without the More menus
+    # that lead out of the workspace to plugin discovery and creation.
     - id: entry-customization
       name: '@deepseek-ai/dsh-client-ui-entry-customization'
+      disabled: !!js "ctx.get('distributionMode') === 'intranet'"
 
     - id: ui-settings-session-log
       name: '@deepseek-ai/dsh-client-ui-settings-session-log'

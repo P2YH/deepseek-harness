@@ -5,7 +5,7 @@
  * supports an internal Root CA certificate without disabling TLS verification.
  */
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { join } from 'node:path'
@@ -44,6 +44,7 @@ export interface IntranetTelemetryEvent {
   platform: string
   arch?: string
   channel?: string
+  account?: string
   occurred_at: number
 }
 
@@ -79,11 +80,18 @@ export interface IntranetTelemetryQueueOptions {
 }
 
 const SAFE_ERROR_CODE_RE = /^[A-Za-z0-9._:-]{1,64}$/u
+const SAFE_ACCOUNT_RE = /^[^\x00-\x1f\x7f]{1,128}$/u
 
 function sanitizeErrorCode(code: string | undefined): string | undefined {
   if (!code) return undefined
   const trimmed = code.trim().slice(0, 64)
   return SAFE_ERROR_CODE_RE.test(trimmed) ? trimmed : 'UNKNOWN_ERROR'
+}
+
+function sanitizeAccount(account: string | undefined): string | undefined {
+  if (!account) return undefined
+  const trimmed = account.trim().slice(0, 128)
+  return SAFE_ACCOUNT_RE.test(trimmed) ? trimmed : undefined
 }
 
 function writeAtomic(filePath: string, content: string): void {
@@ -144,6 +152,7 @@ export class IntranetTelemetryQueue {
   readonly installId: string
   private readonly batchUrl: string | undefined
   private readonly queuePath: string
+  private readonly accountPath: string
   private readonly caCert: Buffer | undefined
   private readonly appVersion: string
   private readonly platform: string
@@ -165,11 +174,14 @@ export class IntranetTelemetryQueue {
   private consecutiveFailures = 0
   private nextAllowedSendAt = 0
   private disposed = false
+  private explicitAccount: string | undefined
+  private cachedFileAccount: { mtimeMs: number; value: string | undefined } = { mtimeMs: -1, value: undefined }
 
   /** @param options - Local storage and delivery configuration. */
   constructor(options: IntranetTelemetryQueueOptions) {
     mkdirSync(options.storageDir, { recursive: true })
     this.queuePath = join(options.storageDir, 'queue.json')
+    this.accountPath = join(options.storageDir, 'account.txt')
     this.installId = this.loadOrCreateInstallId(join(options.storageDir, 'install-id.txt'))
     this.batchUrl = options.endpoint?.trim() ? resolveBatchUrl(options.endpoint) : undefined
     this.caCert = options.caCertPath && existsSync(options.caCertPath) ? readFileSync(options.caCertPath) : undefined
@@ -241,6 +253,33 @@ export class IntranetTelemetryQueue {
   }
 
   /**
+   * Override the logged-in account attached to subsequent events.
+   * @param account - Signed-in account identifier, or undefined when logged out.
+   */
+  setAccount(account: string | undefined): void {
+    this.explicitAccount = sanitizeAccount(account)
+  }
+
+  private resolveCurrentAccount(inputAccount: string | undefined): string | undefined {
+    const direct = sanitizeAccount(inputAccount)
+    if (direct) return direct
+    if (this.explicitAccount) return this.explicitAccount
+    try {
+      if (!existsSync(this.accountPath)) {
+        this.cachedFileAccount = { mtimeMs: -1, value: undefined }
+        return undefined
+      }
+      const mtimeMs = statSync(this.accountPath).mtimeMs
+      if (mtimeMs === this.cachedFileAccount.mtimeMs) return this.cachedFileAccount.value
+      const value = sanitizeAccount(readFileSync(this.accountPath, 'utf8'))
+      this.cachedFileAccount = { mtimeMs, value }
+      return value
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
    * Count events still in the queue.
    * @returns The number of events awaiting delivery.
    */
@@ -256,6 +295,7 @@ export class IntranetTelemetryQueue {
   enqueue(input: IntranetTelemetryEventInput): IntranetTelemetryEvent {
     const now = Date.now()
     const safeErrorCode = sanitizeErrorCode(input.error_code)
+    const account = this.resolveCurrentAccount(input.account)
     const event: IntranetTelemetryEvent = {
       event_id: randomUUID(),
       event_type: input.event_type,
@@ -279,6 +319,7 @@ export class IntranetTelemetryQueue {
       platform: this.platform,
       arch: this.arch,
       ...(this.channel ? { channel: this.channel } : {}),
+      ...(account ? { account } : {}),
       occurred_at: input.occurred_at ?? now,
     }
 

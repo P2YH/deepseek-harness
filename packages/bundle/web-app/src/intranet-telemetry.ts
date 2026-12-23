@@ -421,6 +421,10 @@ export class IntranetTelemetryService extends Service {
    * @param timeoutMs - Optional request timeout in milliseconds.
    * @returns Completion of the delivery attempt.
    */
+  setAccount(account: string | undefined): void {
+    this.queue?.setAccount(account)
+  }
+
   flushNow(timeoutMs?: number): Promise<void> {
     return this.queue?.flush({ ignoreBackoff: true, ...(timeoutMs !== undefined ? { timeoutMs } : {}) }) ?? Promise.resolve()
   }

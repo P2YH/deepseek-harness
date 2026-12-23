@@ -50,6 +50,8 @@ Saved model selections override the composition default. The settings card accep
 
 The intranet catalog ships **地研院** with one model, **qwen4** (`dizhi` / `gen-studio-Qwen3.6-27B-ygNP`). It uses the `DIZHI_API_KEY` credential reference and follows the [intranet configuration](../../../docs/cookbook/intranet-model-packaging.md#endpoints) for Chat Completions, text input and the Qwen reasoning toggle. Existing Profile overrides take precedence over the built-in configuration.
 
+Intranet mode omits the [plugin menus](../../client/ui-entry-customization/README.md) from the Conversation header and both sidebars. Installed plugins and local plugin management remain available.
+
 ### Configuration
 
 The `minimal` agent preset uses a persistent shell, the `read_image` tool, and a fixed persona, with automatic history compaction and the idle-session `/compact` command. It shares the Host token meter and owns an isolated compaction backend. [Compaction configuration and retention](../../compaction/compaction-basic/README.md#use-this-package) follow the existing backend. Image reads reuse the Host filesystem and attachment store and require an image-capable model; text read, write, and edit tools remain excluded.

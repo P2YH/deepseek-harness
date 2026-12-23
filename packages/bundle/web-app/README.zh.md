@@ -50,6 +50,8 @@ dsh --profile web --no-open --port 8080
 
 内网模型目录仅内置 **地研院** 的 **qwen4**（`dizhi` / `gen-studio-Qwen3.6-27B-ygNP`）。它使用凭据引用 `DIZHI_API_KEY`，Chat Completions、文本输入和 Qwen 思考开关见[内网配置说明](../../../docs/cookbook/intranet-model-packaging.zh.md#endpoints)。已有 Profile 覆盖配置优先于内置配置。
 
+内网模式下，会话顶部和左右侧栏不显示用于浏览和创建插件的[“更多”菜单](../../client/ui-entry-customization/README.zh.md)。已安装的插件和本地插件管理仍可使用。
+
 ### 配置
 
 `minimal` agent preset 使用持久 Shell、`read_image` 工具和固定 persona，支持自动历史压缩以及会话空闲时的 `/compact` 命令。它复用 Host token meter，并拥有隔离的压缩后端。[压缩配置与保留策略](../../compaction/compaction-basic/README.zh.md#use-this-package) 沿用现有后端。图片读取复用 Host 文件系统和附件存储，要求模型支持图片输入；不加载文本读取、写入和编辑工具。
