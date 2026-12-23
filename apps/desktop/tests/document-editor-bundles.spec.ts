@@ -10,10 +10,10 @@ import { DesktopProjectManager } from '../src/project-manager.ts'
 import { resolveDesktopPaths } from '../src/paths.ts'
 import { runtimeFixture } from './runtime-fixture.ts'
 
-it.skipIf(process.platform !== 'win32')('prepares, verifies and provisions Office with four independent document editors', async () => {
+it.skipIf(process.platform !== 'win32')('prepares, verifies and provisions Office with Workbench V2 as the only document editor', async () => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-editor-bundles-'))
   const names = ['dsh-plugin-office-agents', 'dsh-plugin-architecture-review', 'dsh-plugin-tasks',
-    'dsh-plugin-document-editor', 'dsh-plugin-pdf-editor', 'dsh-plugin-presentation-editor', 'dsh-plugin-spreadsheet-editor']
+    'dsh-plugin-document-workbench-v2']
   try {
     const archives = names.map((name) => {
       const source = join(root, name)

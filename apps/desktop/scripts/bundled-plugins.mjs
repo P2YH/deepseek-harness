@@ -13,11 +13,10 @@ export function resolveBundledPluginsDirectory(environment) {
   if (!directory) return undefined
   if (resolveDesktopDistributionMode(environment) !== 'intranet') throw new Error('desktop package: bundled plugins require intranet mode')
   const inventory = JSON.parse(readFileSync(join(directory, 'plugins.json'), 'utf8'))
-  if (![1, 2].includes(inventory.schemaVersion) || !Array.isArray(inventory.plugins) || inventory.plugins.length < 2 || inventory.plugins.length > 11
+  if (![1, 2].includes(inventory.schemaVersion) || !Array.isArray(inventory.plugins) || inventory.plugins.length < 2
     || new Set(inventory.plugins.map(plugin => plugin.name)).size !== inventory.plugins.length
     || inventory.plugins.some(plugin => !['dsh-plugin-office-agents', 'dsh-plugin-architecture-review', 'dsh-plugin-easyview', 'dsh-plugin-tasks',
-      'dsh-plugin-document-editor', 'dsh-plugin-pdf-editor', 'dsh-plugin-presentation-editor', 'dsh-plugin-spreadsheet-editor', 'dsh-plugin-ppt',
-      'dsh-plugin-knowledge-base', 'dsh-pet'].includes(plugin.name))
+      'dsh-plugin-ppt', 'dsh-plugin-document-workbench-v2', 'dsh-plugin-knowledge-base', 'dsh-pet'].includes(plugin.name))
     || !inventory.plugins.some(plugin => plugin.name === 'dsh-plugin-architecture-review')
     || !inventory.plugins.some(plugin => ['dsh-plugin-office-agents', 'dsh-plugin-easyview'].includes(plugin.name))
     || (inventory.plugins.some(plugin => plugin.name === 'dsh-plugin-office-agents')
@@ -25,8 +24,8 @@ export function resolveBundledPluginsDirectory(environment) {
     throw new Error('desktop package: architecture review, a supported document workbench, and tasks when Office Agents is bundled are required')
   }
   if (inventory.plugins.some(plugin => plugin.name === 'dsh-plugin-ppt')
-    && !inventory.plugins.some(plugin => plugin.name === 'dsh-plugin-presentation-editor')) {
-    throw new Error('desktop package: PPT expert requires the presentation editor')
+    && !inventory.plugins.some(plugin => plugin.name === 'dsh-plugin-document-workbench-v2')) {
+    throw new Error('desktop package: PPT expert requires dsh-plugin-document-workbench-v2')
   }
   for (const plugin of inventory.plugins) {
     if (!statSync(join(directory, plugin.name, 'plugin.tgz')).isFile()) throw new Error('desktop package: missing bundled plugin archive')

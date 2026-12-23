@@ -267,7 +267,7 @@ pnpm run prepare:desktop
 
 ## 插件归档与缓存隔离
 
-小铀助手的 Windows x64 组合入口会依次重建 Office Agents、独立原生 PPT 专家、架构评审、待办清单和四个文档编辑器归档，将八项完整放入本轮内置插件目录，重新构建 Desktop 运行时，再生成包含品牌启动页和安装器页面的未签名安装包。需要 Windows x64、Node 24、已安装的各仓库依赖、Desktop 的打包配置和 Windows C++ 构建工具；源码仓库路径和归档命令固定在 Office Agents 的 `scripts/xiaoyou-packaging.json` 中，可通过 `--config <recipe.json>` 选择本机配置，配置中的插件路径相对于配置文件解析。
+小铀助手的 Windows x64 默认打包配置会重建 Office Agents、原生 PPT 专家、架构评审、待办清单、四个文档编辑器、文档工作台 V2 和知识库。脚本将十个归档放入本轮内置插件目录，重新构建 Desktop 运行时，再生成包含品牌启动页和安装器页面的未签名安装包。需要 Windows x64、Node 24、已安装的各仓库依赖、Desktop 的打包配置、Windows C++ 构建工具以及编译 V2 表格引擎所需的 Rust 和 Cargo。源码仓库路径和归档命令位于 Office Agents 的 `scripts/xiaoyou-packaging.json` 中，可通过 `--config <recipe.json>` 选择本机配置，配置中的插件路径相对于配置文件解析。
 
 确认完整版本号后，从 Office Agents 仓库运行：
 

@@ -210,6 +210,7 @@ export function seedBundledPlugins(profile: string, directory: string, home: str
   }
   const handled = new Set<string>(receipt as string[])
   const plans: PluginUpdate[] = []
+  let includesWorkbench = false
   for (const plugin of plugins) {
     const existing = Object.hasOwn(dependencies, plugin.name)
     if (handled.has(plugin.name) && !existing) continue
@@ -220,6 +221,7 @@ export function seedBundledPlugins(profile: string, directory: string, home: str
     const owned = join(profile, '.desktop-bundles', location)
     const destination = join(profile, 'node_modules', plugin.name)
     const selected = `file:./.desktop-bundles/${location}/plugin.tgz`
+    if (plugin.name === 'dsh-plugin-document-workbench-v2') includesWorkbench = true
     const projected = existsSync(destination) && lstatSync(destination).isSymbolicLink()
       && existsSync(join(owned, 'package')) && realpathSync(destination) === realpathSync(join(owned, 'package'))
     if (existing && dependencies[plugin.name] === selected && projected) continue
@@ -230,6 +232,13 @@ export function seedBundledPlugins(profile: string, directory: string, home: str
     dependencies[plugin.name] = selected
     if (!existing && !bundles.includes(plugin.name)) bundles.push(plugin.name)
   }
+  // Retire only Desktop-provisioned V1 previews. Their archives and user-installed plugins stay intact.
+  const replacesPreviews = includesWorkbench && bundles.includes('dsh-plugin-document-workbench-v2')
+  const activeBundles = replacesPreviews ? bundles.filter(name =>
+    !/^dsh-plugin-(?:document|spreadsheet|presentation|pdf)-editor$/u.test(name)
+    || !handled.has(name) || !/^file:\.\/\.desktop-bundles\/[a-f0-9]{20}\/plugin\.tgz$/u.test(dependencies[name] ?? '')
+    || plugins.some(plugin => plugin.name === name)) : bundles
+  const retired = activeBundles.length !== bundles.length
   const pet = plugins.find(plugin => plugin.name === 'dsh-pet')
   if (pet !== undefined && Object.hasOwn(dependencies, pet.name)) seedPetElectron(home, directory, pet)
   // The staged copy is verified before it is published, so a source mutation
@@ -254,7 +263,7 @@ export function seedBundledPlugins(profile: string, directory: string, home: str
   }
   const originalManifest = readFileSync(manifestPath)
   const originalReceipt = existsSync(receiptPath) ? readFileSync(receiptPath) : undefined
-  const backup = plans.some(plan => plan.existing)
+  const backup = retired || plans.some(plan => plan.existing)
     ? join(profile, '.desktop-plugin-backups', `${new Date().toISOString().replace(/[:.]/gu, '-')}-${randomUUID()}`) : undefined
   if (backup !== undefined) {
     mkdirSync(join(backup, 'node_modules'), { recursive: true })
@@ -276,8 +285,12 @@ export function seedBundledPlugins(profile: string, directory: string, home: str
       renameSync(plan.next, plan.destination)
       plan.installed = true
     }
-    if (plans.length) {
-      writeJson(manifestPath, { ...manifest, dependencies, dsh: { ...manifest.dsh, profile: { ...manifest.dsh?.profile, bundles } } })
+    if (plans.length || retired) {
+      writeJson(manifestPath, {
+        ...manifest,
+        dependencies,
+        dsh: { ...manifest.dsh, profile: { ...manifest.dsh?.profile, bundles: activeBundles } },
+      })
     }
     if (handled.size !== receipt.length) writeJson(receiptPath, [...handled])
   } catch (error) {

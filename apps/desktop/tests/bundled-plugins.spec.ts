@@ -21,13 +21,13 @@ vi.mock('node:fs', async (importOriginal) => {
   } }
 })
 afterEach(() => { failure.receipt = false; for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
-function setup(includeTasks = false) {
+function setup(includeTasks = false, extras: string[] = []) {
   const root = mkdtempSync(join(tmpdir(), 'dsh-bundled-plugins-'))
   roots.push(root)
   const resources = join(root, 'resources')
   const dsh = join(root, 'runtime')
   runtimeFixture(dsh)
-  const plugins = ['dsh-plugin-office-agents', 'dsh-plugin-architecture-review', ...(includeTasks ? ['dsh-plugin-tasks'] : [])].map((name) => {
+  const plugins = ['dsh-plugin-office-agents', 'dsh-plugin-architecture-review', ...(includeTasks ? ['dsh-plugin-tasks'] : []), ...extras].map((name) => {
     const directory = join(resources, name)
     mkdirSync(join(directory, 'package/lib'), { recursive: true })
     writeFileSync(join(directory, 'plugin.tgz'), name)
@@ -52,6 +52,30 @@ function setup(includeTasks = false) {
   }
   return { root, resources, manager, manifest }
 }
+
+it.each(['enabled', 'disabled', 'custom'])('migrates Desktop preview registrations with %s plugins', async (mode) => {
+  const workbench = 'dsh-plugin-document-workbench-v2'
+  const legacy = ['document', 'spreadsheet', 'presentation', 'pdf'].map(kind => `dsh-plugin-${kind}-editor`)
+  const { manager, manifest, resources } = setup(true, [workbench, ...legacy])
+  enableBundledUpgrades(resources)
+  await manager.applyRelease()
+  const file = join(manager.paths.profile, 'package.json')
+  const previous = manifest()
+  if (mode === 'disabled') previous.dsh.profile.bundles = previous.dsh.profile.bundles.filter(name => name !== workbench)
+  if (mode === 'custom') previous.dependencies[legacy[0]!] = 'file:./custom.tgz'
+  writeFileSync(file, JSON.stringify(previous))
+  const inventoryPath = join(resources, 'plugins.json')
+  const inventory = JSON.parse(readFileSync(inventoryPath, 'utf8')) as { plugins: { name: string }[] }
+  inventory.plugins = inventory.plugins.filter(plugin => !legacy.includes(plugin.name))
+  writeFileSync(inventoryPath, JSON.stringify(inventory))
+  await manager.applyRelease()
+  await manager.applyRelease()
+  const current = manifest()
+  expect(current.dependencies).toEqual(previous.dependencies)
+  expect(current.dsh.profile.bundles).toEqual(previous.dsh.profile.bundles.filter(name =>
+    mode === 'disabled' || !legacy.includes(name) || (mode === 'custom' && name === legacy[0])))
+  if (mode !== 'disabled') expect(readdirSync(join(manager.paths.profile, '.desktop-plugin-backups'))).toHaveLength(1)
+})
 
 function enableBundledUpgrades(resources: string): void {
   const file = join(resources, 'plugins.json')
@@ -284,7 +308,8 @@ it('provisions both plugins before Host startup and keeps offline sources in the
   const { manager, manifest } = setup()
   await manager.applyRelease()
   const result = manifest()
-  expect(result.dsh.profile.bundles).toEqual(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-plugin-office-agents', 'dsh-plugin-architecture-review'])
+  const desktop = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host']
+  expect(result.dsh.profile.bundles).toEqual([...desktop, 'dsh-plugin-office-agents', 'dsh-plugin-architecture-review'])
   for (const name of ['dsh-plugin-office-agents', 'dsh-plugin-architecture-review']) {
     expect(readFileSync(join(manager.paths.profile, 'node_modules', name, 'lib/index.js'), 'utf8')).toContain('export const name')
     expect(existsSync(join(manager.paths.profile, result.dependencies[name]!.slice(5)))).toBe(true)
@@ -294,7 +319,7 @@ it('provisions both plugins before Host startup and keeps offline sources in the
   expect(JSON.stringify(manifest())).toBe(before)
   await manager.disableAllPlugins()
   await manager.applyRelease()
-  expect(manifest().dsh.profile.bundles).toEqual(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'])
+  expect(manifest().dsh.profile.bundles).toEqual(desktop)
 })
 
 it('preserves existing plugin versions, disabled choices, patches, and business data during upgrade', async () => {

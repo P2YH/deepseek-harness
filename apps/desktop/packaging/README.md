@@ -267,7 +267,7 @@ This diagnostic command is an alternative stopping point, not the first half of 
 
 ## Plugin archives and cache isolation
 
-The XiaoYou Windows x64 entry rebuilds Office Agents, the independent native PPT expert, architecture review, Tasks, and four document editor archives, includes all eight in a new bundled-plugin directory, rebuilds the Desktop runtime, and generates an unsigned installer with branded startup and installer pages. It requires Windows x64, Node 24, installed dependencies in each repository, Desktop packaging configuration, and Windows C++ build tools; source paths and archive commands live in Office Agents' `scripts/xiaoyou-packaging.json`, with `--config <recipe.json>` selecting a machine-specific recipe and plugin paths resolved relative to that file.
+The default XiaoYou Windows x64 recipe rebuilds Office Agents, the native PPT expert, architecture review, Tasks, four document editors, Document Workbench V2 and the knowledge base. It stages all ten archives in a new bundled-plugin directory, rebuilds the Desktop runtime and generates an unsigned installer with branded startup and installer pages. It requires Windows x64, Node 24, installed dependencies in each repository, Desktop packaging configuration, Windows C++ build tools and Rust with Cargo for the V2 spreadsheet engine. Source paths and archive commands live in Office Agents' `scripts/xiaoyou-packaging.json`. Use `--config <recipe.json>` to select a machine-specific recipe whose plugin paths resolve relative to that file.
 
 After confirming the complete build version, run from the Office Agents repository:
 

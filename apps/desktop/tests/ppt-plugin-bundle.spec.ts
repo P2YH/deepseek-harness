@@ -7,9 +7,9 @@ import { expect, it } from 'vitest'
 import { resolveBundledPluginsDirectory } from '../scripts/bundled-plugins.mjs'
 import { verifyBundledPlugins } from '../src/bundled-plugins.ts'
 
-it.skipIf(process.platform !== 'win32')('packages the native PPT expert with its editor and rejects an incomplete deployment', () => {
+it.skipIf(process.platform !== 'win32')('packages the native PPT expert with Workbench V2 and rejects an incomplete deployment', () => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-native-ppt-bundle-'))
-  const names = ['dsh-plugin-architecture-review', 'dsh-plugin-easyview', 'dsh-plugin-presentation-editor', 'dsh-plugin-ppt']
+  const names = ['dsh-plugin-architecture-review', 'dsh-plugin-easyview', 'dsh-plugin-document-workbench-v2', 'dsh-plugin-ppt']
   try {
     const archives = names.map((name) => {
       const directory = join(root, name)
@@ -28,10 +28,10 @@ it.skipIf(process.platform !== 'win32')('packages the native PPT expert with its
     verifyBundledPlugins(directory)
     const inventoryFile = join(directory, 'plugins.json')
     const inventory = JSON.parse(readFileSync(inventoryFile, 'utf8')) as { plugins: { name: string }[] }
-    inventory.plugins = inventory.plugins.filter(plugin => plugin.name !== 'dsh-plugin-presentation-editor')
+    inventory.plugins = inventory.plugins.filter(plugin => plugin.name !== 'dsh-plugin-document-workbench-v2')
     writeFileSync(inventoryFile, JSON.stringify(inventory))
-    expect(() => resolveBundledPluginsDirectory(environment)).toThrow(/requires the presentation editor/u)
-    expect(() => execFileSync(process.execPath, [prepare, join(root, 'incomplete'), ...archives.filter(file => file !== join(root, 'dsh-plugin-presentation-editor.tgz'))], { windowsHide: true, stdio: 'pipe' })).toThrow()
+    expect(() => resolveBundledPluginsDirectory(environment)).toThrow(/requires dsh-plugin-document-workbench-v2/u)
+    expect(() => execFileSync(process.execPath, [prepare, join(root, 'incomplete'), ...archives.filter(file => file !== join(root, 'dsh-plugin-document-workbench-v2.tgz'))], { windowsHide: true, stdio: 'pipe' })).toThrow()
   } finally {
     if (resolve(root).startsWith(resolve(tmpdir()) + '\\')) rmSync(root, { recursive: true, force: true })
   }
