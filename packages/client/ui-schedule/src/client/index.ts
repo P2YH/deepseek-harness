@@ -73,7 +73,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'schedule.workbench': {
       scope: 'root'
       props: {
-        onCreate: () => void
+        /** New passes no prompt. Recommendations pass the full localized request. */
+        onCreate: (prompt?: string) => void
         onSession: (id: SessionId) => void
         request?: { readonly id: ScheduleId; readonly nonce: string }
       }
@@ -260,7 +261,8 @@ export function apply(ctx: ClientContext): void {
       inject: managerInjected,
     }, props => createElement(TaskManagerPage, {
       ...props,
-      onNewTask: props.onCreate,
+      onNewTask: () => props.onCreate(),
+      onUseRecommendation: props.onCreate,
       onOpenSession: (id) => {
         if (sessionLinkState(id, ctx.sessions.list.getSnapshot(), ctx.workspaces.list.getSnapshot()) === 'available') props.onSession(id)
       },
