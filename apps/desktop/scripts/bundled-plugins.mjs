@@ -16,14 +16,14 @@ export function resolveBundledPluginsDirectory(environment) {
   if (![1, 2].includes(inventory.schemaVersion) || !Array.isArray(inventory.plugins) || inventory.plugins.length < 2
     || new Set(inventory.plugins.map(plugin => plugin.name)).size !== inventory.plugins.length
     || inventory.plugins.some(plugin => !['dsh-plugin-office-agents', 'dsh-plugin-architecture-review', 'dsh-plugin-easyview', 'dsh-plugin-tasks',
-      'dsh-plugin-ppt', 'dsh-plugin-document-workbench-v2', 'dsh-plugin-knowledge-base', 'dsh-pet'].includes(plugin.name))
+      'dsh-plugin-ppt', 'dsh-plugin-ppt-v2', 'dsh-plugin-document-workbench-v2', 'dsh-plugin-knowledge-base', 'dsh-pet'].includes(plugin.name))
     || !inventory.plugins.some(plugin => plugin.name === 'dsh-plugin-architecture-review')
     || !inventory.plugins.some(plugin => ['dsh-plugin-office-agents', 'dsh-plugin-easyview'].includes(plugin.name))
     || (inventory.plugins.some(plugin => plugin.name === 'dsh-plugin-office-agents')
       && !inventory.plugins.some(plugin => plugin.name === 'dsh-plugin-tasks'))) {
     throw new Error('desktop package: architecture review, a supported document workbench, and tasks when Office Agents is bundled are required')
   }
-  if (inventory.plugins.some(plugin => plugin.name === 'dsh-plugin-ppt')
+  if (inventory.plugins.some(plugin => ['dsh-plugin-ppt', 'dsh-plugin-ppt-v2'].includes(plugin.name))
     && !inventory.plugins.some(plugin => plugin.name === 'dsh-plugin-document-workbench-v2')) {
     throw new Error('desktop package: PPT expert requires dsh-plugin-document-workbench-v2')
   }
